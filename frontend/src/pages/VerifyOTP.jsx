@@ -15,6 +15,13 @@ const VerifyOTP = () => {
   const [resendCooldown, setResendCooldown] = useState(0);
   const inputRef = useRef(null);
 
+  // Decrement resend cooldown cleanly and clear timer on unmount
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = setTimeout(() => setResendCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
+
   // Get email from navigation state (secure, not stored in localStorage)
   useEffect(() => {
     const stateEmail = location.state?.email;
@@ -80,12 +87,8 @@ const VerifyOTP = () => {
     try {
       await API.post('/auth/resend-otp', { email });
       setResendCooldown(30);
-      const timer = setInterval(() => {
-        setResendCooldown(prev => prev - 1);
-      }, 1000);
-      setTimeout(() => clearInterval(timer), 30000);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to resend code');
+      setError(err.message || err.response?.data?.message || 'Failed to resend code');
     } finally {
       setLoading(false);
     }

@@ -8,12 +8,16 @@ export function useCountUp(target, duration = 1200, enabled = true) {
   const [value, setValue] = useState(0);
   const frameRef = useRef(null);
   useEffect(() => {
-    if (!enabled || target === undefined || target === null) return;
+    if (!enabled || target === undefined || target === null) {
+      setValue(0);
+      return;
+    }
+    const numTarget = Number(target) || 0;
     const start = performance.now();
     const animate = (now) => {
       const progress = Math.min((now - start) / duration, 1);
       const eased = 1 - Math.pow(1 - progress, 3);
-      setValue(Math.round(eased * target));
+      setValue(Math.round(eased * numTarget));
       if (progress < 1) frameRef.current = requestAnimationFrame(animate);
     };
     frameRef.current = requestAnimationFrame(animate);

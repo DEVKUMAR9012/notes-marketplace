@@ -46,12 +46,13 @@ const getEmailStats = asyncHandler(async (req, res) => {
   });
 });
 
+const { clampInt } = require('../utils/validators');
 // @desc    Get email logs
 // @route   GET /api/admin/email/logs
 // @access  Private/Admin
 const getEmailLogs = asyncHandler(async (req, res) => {
-  const page = Math.max(1, parseInt(req.query.page) || 1);
-  const limit = 20;
+  const page = clampInt(req.query.page, 1, 1, 10000);
+  const limit = clampInt(req.query.limit, 20, 1, 100);
   const skip = (page - 1) * limit;
 
   const filterType = req.query.type || '';

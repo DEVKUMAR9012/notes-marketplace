@@ -1,5 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
 
+const PDF_BASE = process.env.REACT_APP_API_URL
+  ? process.env.REACT_APP_API_URL.replace(/\/api$/, '')
+  : 'http://localhost:5000';
+
+const getAbsUrl = (url) => {
+  if (!url) return '';
+  if (url.startsWith('http')) return url;
+  return `${PDF_BASE}${url.startsWith('/') ? '' : '/'}${url.replace(/\\/g, '/')}`;
+};
+
 const PDFThumbnail = ({ pdfUrl, title, note, fileName = '', compact = false }) => {
   const [thumbnail, setThumbnail] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -20,13 +30,6 @@ const PDFThumbnail = ({ pdfUrl, title, note, fileName = '', compact = false }) =
   const isImage = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'].includes(ext);
   const isPdf = ext === 'pdf';
   
-  const BASE = process.env.REACT_APP_API_URL ? process.env.REACT_APP_API_URL.replace(/\/api$/, '') : 'http://localhost:5000';
-  const getAbsUrl = (url) => {
-    if (!url) return '';
-    if (url.startsWith('http')) return url;
-    return `${BASE}${url.startsWith('/') ? '' : '/'}${url.replace(/\\/g, '/')}`;
-  };
-
   const fullUrl = getAbsUrl(pdfUrl);
 
   // 1. Detect Network Speed & Device Type
@@ -103,7 +106,7 @@ const PDFThumbnail = ({ pdfUrl, title, note, fileName = '', compact = false }) =
         const pdfjsLib = await import('pdfjs-dist');
         if (cancelled) return;
 
-        pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
+        pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
         const loadingTask = pdfjsLib.getDocument({
           url: fullUrl,

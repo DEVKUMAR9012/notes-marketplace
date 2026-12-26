@@ -87,7 +87,7 @@ const BulkUploadsTab = () => {
     onDrop,
     accept: { 'application/pdf': ['.pdf'] },
     multiple: true,
-    maxSize: 100 * 1024 * 1024,
+    maxSize: 30 * 1024 * 1024,
   });
 
   const handleBulkUpload = async () => {
@@ -197,8 +197,8 @@ const BulkUploadsTab = () => {
             finalStats.failedFiles.push(...data.stats.failedFiles);
 
           } catch (err) {
-            if (err.name === 'AbortError' || signal.aborted) break;
-            const msg = err?.response?.data?.message || err?.message || 'Network Error';
+            if (err.name === 'AbortError' || err.code === 'ERR_CANCELED' || signal.aborted) break;
+            const msg = err?.message || err?.response?.data?.message || 'Network Error';
             console.error(`Batch ${b + 1} failed:`, msg);
             finalStats.failed += cleanItems.length;
             cleanItems.forEach(({ file }) =>
@@ -401,7 +401,7 @@ const BulkUploadsTab = () => {
             <h3 className="text-xl font-bold text-white">
               {isDragActive ? 'Drop PDFs here!' : 'Enterprise Bulk Engine'}
             </h3>
-            <p className="text-sm text-gray-500 mt-2 font-medium">Up to 500 PDFs · 100MB each</p>
+            <p className="text-sm text-gray-500 mt-2 font-medium">Up to 500 PDFs · 30MB each</p>
           </div>
 
           {/* File queue */}

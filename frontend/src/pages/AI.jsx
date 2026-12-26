@@ -1,19 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  FiSidebar, FiEdit, FiSearch, FiFileText, 
+  FiSidebar, FiEdit, FiFileText, 
   FiImage, FiBookOpen, FiArrowUp, FiX, 
   FiCheckSquare, FiZap, FiMap, FiMessageSquare,
   FiMic, FiStopCircle
 } from 'react-icons/fi';
 import ReactMarkdown from 'react-markdown';
 import { useFetchStream } from '../hooks/useFetchStream';
-import API from '../utils/api';
+import { useAuth } from '../context/AuthContext';
+import API, { API_BASE_URL } from '../utils/api';
 import * as pdfjsLib from 'pdfjs-dist';
 import mammoth from 'mammoth';
 import '../styles/AIHub.css';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
 // ── Mock Data ───────────────────────────────────────────────────────────────
 const MODES = [
@@ -32,6 +33,10 @@ const SUGGESTIONS = [
 
 // ── Main Component ────────────────────────────────────────────────────────────
 export default function AIHub() {
+  const { user } = useAuth();
+  const displayName = user?.name || 'Student';
+  const firstName = displayName.split(' ')[0];
+  const userInitials = displayName.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'ST';
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth > 768);
   const [messages, setMessages] = useState([]);
   const [inputValue, setInputValue] = useState('');
@@ -318,7 +323,7 @@ export default function AIHub() {
       const aiMsgPlaceholder = { id: (Date.now() + 1).toString(), role: 'ai', text: '' };
       setMessages(prev => [...prev, aiMsgPlaceholder]);
 
-      const apiUrl = `${process.env.REACT_APP_API_URL || 'http://localhost:5000'}/api/ai/chat-stream`;
+      const apiUrl = `${API_BASE_URL}/api/ai/chat-stream`;
       let finalPrompt = promptText;
 
       if (mode === 'roadmap') {
@@ -333,6 +338,8 @@ export default function AIHub() {
           apiMessages[apiMessages.length - 1].content = finalPrompt;
         }
         currentAiTextRef.current = '';
+        let streamedText = '';
+        let streamErrored = null;
         await stream(
           apiUrl,
           {
@@ -349,71 +356,59 @@ export default function AIHub() {
           },
           (chunk) => {
             setIsAwaitingStream(false);
-            currentAiTextRef.current += chunk;
-            setMessages(prev => {
+            streamedText += chunk;
+            currentAiTextRef.current = streamedText;
+            setMessages((prev) => {
               const newMsgs = [...prev];
               const lastMsg = newMsgs[newMsgs.length - 1];
-              if (lastMsg.role === 'ai') {
-                newMsgs[newMsgs.length - 1] = {
-                  ...lastMsg,
-                  text: (lastMsg.text || '') + chunk,
-                };
+              if (lastMsg?.role === 'ai') {
+                newMsgs[newMsgs.length - 1] = { ...lastMsg, text: streamedText };
               }
               return newMsgs;
             });
           },
           (err) => {
-            setMessages(prev => {
+            streamErrored = err;
+            const errMsg = `Error: ${err.message || 'Failed to get response'}`;
+            setMessages((prev) => {
               const newMsgs = [...prev];
               const last = newMsgs[newMsgs.length - 1];
               if (last?.role === 'ai') {
-                newMsgs[newMsgs.length - 1] = {
-                  ...last,
-                  text: `Error: ${err.message || 'Failed to get response'}`,
-                };
+                newMsgs[newMsgs.length - 1] = { ...last, text: errMsg };
               }
-              API.post('/ai/chats', { chatId: activeChatId, mode, messages: newMsgs }).catch(console.error);
               return newMsgs;
             });
           }
         );
-        if (currentAiTextRef.current) {
-          speakText(currentAiTextRef.current);
+        if (streamedText && !streamErrored) {
+          speakText(streamedText);
         }
-        setMessages(prev => {
-          API.post('/ai/chats', { chatId: activeChatId, mode, messages: prev }).catch(console.error);
-          return prev;
-        });
+        const finalAiText = streamErrored
+          ? `Error: ${streamErrored.message || 'Failed to get response'}`
+          : streamedText;
+        const finalMsgs = [...newMessages, { ...aiMsgPlaceholder, text: finalAiText }];
+        if (activeChatId) {
+          API.post('/ai/chats', { chatId: activeChatId, mode, messages: finalMsgs }).catch(console.error);
+        }
       } else {
         const { data } = await API.post('/ai/quiz/generate', {
           text: promptText,
           image: imagePayload,
           numQuestions: 5,
-          difficulty: 'medium'
+          difficulty: 'medium',
         });
-
-        const mockComponent = (
-          <div className="ai-mockup-quiz">
-            {data.quiz.map((q, i) => (
-              <div key={i} className="mb-4">
-                <h4 className="mb-2">Q{i + 1}. {q.question}</h4>
-                {q.options.map((opt, j) => (
-                  <div key={j} className="ai-quiz-option">{opt}</div>
-                ))}
-              </div>
-            ))}
-          </div>
-        );
 
         const aiMsg = {
           id: (Date.now() + 1).toString(),
           role: 'ai',
           text: 'Here is your generated quiz:',
-          mockComponent
+          quizData: data.quiz || [],
         };
         const updatedMsgs = [...newMessages, aiMsg];
         setMessages(updatedMsgs);
-        API.post('/ai/chats', { chatId: activeChatId, mode, messages: updatedMsgs }).catch(console.error);
+        if (activeChatId) {
+          API.post('/ai/chats', { chatId: activeChatId, mode, messages: updatedMsgs }).catch(console.error);
+        }
       }
     } catch (err) {
       const aiMsg = {
@@ -551,10 +546,10 @@ export default function AIHub() {
         </div>
 
         <div className="ai-sidebar-footer">
-          <div className="ai-user-avatar">DS</div>
+          <div className="ai-user-avatar">{userInitials}</div>
           <div className="ai-user-info">
-            <div className="ai-user-name">Dev Soni</div>
-            <div className="ai-user-plan">DEI Agra - Auto</div>
+            <div className="ai-user-name">{displayName}</div>
+            <div className="ai-user-plan">{user?.college || 'Notes Marketplace'}</div>
           </div>
         </div>
       </div>
@@ -592,7 +587,7 @@ export default function AIHub() {
                 <FiZap size={32} />
               </div>
               <div className="ai-welcome-title">
-                {greeting} {emoji}, <span>Dev</span>
+                {greeting} {emoji}, <span>{firstName}</span>
               </div>
               <div className="ai-welcome-subtitle">
                 Your intelligent dev assistant. Summarize notes, generate quizzes, <br/>solve doubts — all in one place.
@@ -628,7 +623,7 @@ export default function AIHub() {
                   >
                     <div className="ai-message-inner">
                       <div className={`ai-avatar ${msg.role}`}>
-                        {msg.role === 'user' ? 'DS' : <FiZap size={16} />}
+                        {msg.role === 'user' ? userInitials : <FiZap size={16} />}
                       </div>
                       <div className="ai-message-content">
                         {msg.files && msg.files.map(f => (
@@ -674,8 +669,19 @@ export default function AIHub() {
                           </div>
                         )}
 
-                        {/* Render mock UI components for AI responses */}
-                        {msg.mockComponent}
+                        {/* Render persisted quiz data cleanly (serializable JSON, not JSX) */}
+                        {(msg.quizData || msg.mockComponent?.quizData) && (
+                          <div className="ai-mockup-quiz">
+                            {(msg.quizData || msg.mockComponent.quizData).map((q, i) => (
+                              <div key={i} className="mb-4">
+                                <h4 className="mb-2">Q{i + 1}. {q.question}</h4>
+                                {(q.options || []).map((opt, j) => (
+                                  <div key={j} className="ai-quiz-option">{opt}</div>
+                                ))}
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </motion.div>

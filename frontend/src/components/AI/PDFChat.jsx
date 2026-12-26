@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiSend, FiUpload, FiTrash2, FiFile } from 'react-icons/fi';
-import API from '../../utils/api';
+import API, { API_BASE_URL } from '../../utils/api';
 import { useFetchStream } from '../../hooks/useFetchStream';
 
 const PDFChat = () => {
@@ -103,7 +103,7 @@ const PDFChat = () => {
     const aiPlaceholder = { role: 'assistant', text: '' };
     setMessages(prev => [...prev, aiPlaceholder]);
 
-    const apiUrl = `${process.env.REACT_APP_API_URL || 'http://localhost:5000'}/api/ai/pdf/chat`;
+    const apiUrl = `${API_BASE_URL}/api/ai/pdf/chat`;
 
     await stream(
       apiUrl,

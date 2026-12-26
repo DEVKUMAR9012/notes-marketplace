@@ -9,11 +9,9 @@ import {
   FiCheckCircle,
   FiBookOpen,
   FiDownload,
-  FiStar,
   FiUserPlus,
   FiUserCheck,
   FiShield,
-  FiEye,
   FiShoppingBag,
   FiShare2,
   FiArrowLeft
@@ -65,7 +63,7 @@ export default function PublicSeller() {
 
     setFollowLoading(true);
     try {
-      const res = await API.post('/profile/follow', { targetUserId: id });
+      const res = await API.post('/profile/follow/toggle', { targetUserId: id });
       if (res.data?.message) {
         setIsFollowing(res.data.message === 'Followed');
         toast.success(res.data.message === 'Followed' ? `Followed ${seller.name}!` : `Unfollowed ${seller.name}`);
@@ -83,7 +81,7 @@ export default function PublicSeller() {
         title: `${seller?.name} on Notes Marketplace`,
         text: `Check out study materials and notes by ${seller?.name} on Notes Marketplace!`,
         url: window.location.href
-      }).catch(() => {});
+      }).catch(() => { });
     } else {
       navigator.clipboard.writeText(window.location.href);
       toast.success('Seller profile link copied to clipboard!');
@@ -124,7 +122,7 @@ export default function PublicSeller() {
 
   return (
     <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto">
-      
+
       {/* Back button */}
       <div className="mb-6">
         <Link
@@ -137,14 +135,14 @@ export default function PublicSeller() {
 
       {/* Seller Hero Card */}
       <div className="rounded-3xl border shadow-xl backdrop-blur-xl p-6 sm:p-8 mb-8 relative overflow-hidden"
-           style={{ background: 'var(--surface-raised)', borderColor: 'var(--border)' }}>
-        
+        style={{ background: 'var(--surface-raised)', borderColor: 'var(--border)' }}>
+
         {/* Decorative background shape */}
         <div className="absolute -top-16 -right-16 w-64 h-64 rounded-full blur-3xl pointer-events-none opacity-30"
-             style={{ background: 'var(--accent)' }} />
+          style={{ background: 'var(--accent)' }} />
 
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 relative z-10">
-          
+
           <div className="flex items-center gap-4 sm:gap-6">
             {/* Avatar */}
             <div className="relative">
@@ -157,12 +155,12 @@ export default function PublicSeller() {
                 />
               ) : (
                 <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl flex items-center justify-center font-black text-2xl sm:text-3xl text-white shadow-md"
-                     style={{ background: 'var(--accent)' }}>
+                  style={{ background: 'var(--accent)' }}>
                   {seller.name?.charAt(0) || 'U'}
                 </div>
               )}
               <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center text-white"
-                   title="Verified Seller">
+                title="Verified Seller">
                 <FiCheckCircle size={14} />
               </div>
             </div>
@@ -179,7 +177,7 @@ export default function PublicSeller() {
               </div>
 
               <div className="text-xs sm:text-sm text-gray-600 mt-1 font-medium">
-                {seller.sellerProfile?.course || seller.stream || 'Student'} 
+                {seller.sellerProfile?.course || seller.stream || 'Student'}
                 {seller.sellerProfile?.branch ? ` • ${seller.sellerProfile.branch}` : ''}
                 {seller.collegeName || seller.college ? ` • ${seller.collegeName || seller.college}` : ''}
               </div>
@@ -206,11 +204,10 @@ export default function PublicSeller() {
               <button
                 onClick={handleToggleFollow}
                 disabled={followLoading}
-                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow-sm ${
-                  isFollowing
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-300'
-                    : 'text-white shadow-md hover:shadow-lg'
-                }`}
+                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shadow-sm ${isFollowing
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-300'
+                  : 'text-white shadow-md hover:shadow-lg'
+                  }`}
                 style={!isFollowing ? { background: 'var(--accent)' } : {}}
               >
                 {isFollowing ? (
@@ -277,7 +274,7 @@ export default function PublicSeller() {
 
         {notes.length === 0 ? (
           <div className="p-12 text-center rounded-3xl border backdrop-blur-xl"
-               style={{ background: 'var(--surface-raised)', borderColor: 'var(--border)' }}>
+            style={{ background: 'var(--surface-raised)', borderColor: 'var(--border)' }}>
             <FiBookOpen size={36} className="mx-auto text-gray-300 mb-2" />
             <p className="text-sm text-gray-600 font-medium">This creator hasn't published any public notes yet.</p>
           </div>
@@ -292,7 +289,7 @@ export default function PublicSeller() {
                 <div>
                   {/* Thumbnail / Header */}
                   <div className="relative h-44 sm:h-52 w-full bg-gray-900/5 overflow-hidden border-b"
-                       style={{ borderColor: 'var(--border)' }}>
+                    style={{ borderColor: 'var(--border)' }}>
                     <div className="absolute inset-0">
                       <PDFThumbnail pdfUrl={note.pdfUrl} title={note.title} note={note} />
                     </div>
@@ -314,7 +311,7 @@ export default function PublicSeller() {
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] text-gray-500 py-1.5 px-2.5 rounded-xl bg-black/2 border"
-                         style={{ borderColor: 'var(--border)' }}>
+                      style={{ borderColor: 'var(--border)' }}>
                       <span>★ {note.rating || 5.0} rating</span>
                       <span>{note.downloads || 0} downloads</span>
                     </div>

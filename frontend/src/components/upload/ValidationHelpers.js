@@ -45,9 +45,10 @@ export const validateFile = (file) => {
     return 'Invalid file type. Allowed: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX, JPG, PNG, GIF, WEBP, TXT.';
   }
 
-  // Double extension check (e.g., malicious.pdf.exe)
+  // Double / dangerous extension check (e.g., malicious.pdf.exe)
+  const dangerousExts = new Set(['exe', 'bat', 'cmd', 'sh', 'ps1', 'php', 'js', 'vbs', 'jar', 'msi', 'com', 'html', 'htm', 'svg']);
   const parts = file.name.toLowerCase().split('.');
-  if (parts.length > 2 && parts[parts.length - 1] === 'exe') {
+  if (parts.length > 1 && dangerousExts.has(parts[parts.length - 1])) {
     return 'Malicious file pattern detected.';
   }
 
@@ -87,9 +88,16 @@ export const calculateFileHash = (file) => {
       hashWorker = new Worker(URL.createObjectURL(blob));
       hashWorker.onmessage = (e) => {
         const { id, hash, error } = e.data;
+        if (!resolveQueue[id]) return;
         if (error) resolveQueue[id].reject(new Error(error));
         else resolveQueue[id].resolve(hash);
         delete resolveQueue[id];
+      };
+      hashWorker.onerror = (err) => {
+        Object.keys(resolveQueue).forEach((key) => {
+          resolveQueue[key].reject(new Error(err?.message || 'Hash worker failed'));
+          delete resolveQueue[key];
+        });
       };
     }
     const id = msgId++;

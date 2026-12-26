@@ -13,7 +13,7 @@ const emailLogSchema = new mongoose.Schema({
   },
   type: {
     type: String,
-    enum: ['otp', 'welcome', 'purchase', 'follower', 'note_alert', 'password_reset', 'campaign'],
+    enum: ['otp', 'welcome', 'purchase', 'follower', 'note_alert', 'password_reset', 'campaign', 'notification', 'transactional', 'support', 'contact_form'],
     default: 'campaign'
   },
   status: {

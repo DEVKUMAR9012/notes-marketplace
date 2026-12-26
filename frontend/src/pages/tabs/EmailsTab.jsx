@@ -328,18 +328,17 @@ const EmailsTab = () => {
   const fetchStats = useCallback(async () => {
     try {
       const res = await API.get('/admin/email/stats');
-      // Guard: ensure stats object and nested arrays are safe
+      const payload = res.data?.stats || res.data || {};
       setStats({
-        total:        res.data?.stats?.total        ?? 0,
-        sent:         res.data?.stats?.sent         ?? 0,
-        failed:       res.data?.stats?.failed       ?? 0,
-        deliveryRate: res.data?.stats?.deliveryRate ?? 0,
-        byType:       Array.isArray(res.data?.stats?.byType)       ? res.data.stats.byType       : [],
-        dailyVolume:  Array.isArray(res.data?.stats?.dailyVolume)  ? res.data.stats.dailyVolume  : [],
+        total:        Number(payload.total)        || 0,
+        sent:         Number(payload.sent)         || 0,
+        failed:       Number(payload.failed)       || 0,
+        deliveryRate: parseFloat(payload.deliveryRate) || 0,
+        byType:       Array.isArray(payload.byType)      ? payload.byType      : [],
+        dailyVolume:  Array.isArray(payload.dailyVolume) ? payload.dailyVolume : [],
       });
     } catch {
       showToast('Failed to load stats', 'error');
-      // Set safe empty state so UI renders fallback instead of crashing
       setStats({ total: 0, sent: 0, failed: 0, deliveryRate: 0, byType: [], dailyVolume: [] });
     }
   }, [showToast]);
@@ -383,7 +382,7 @@ const EmailsTab = () => {
       fetchStats();
       fetchLogs(1);
     } catch (err) {
-      showToast(err.response?.data?.message || 'Campaign failed', 'error');
+      showToast(err.message || err.response?.data?.message || 'Campaign failed', 'error');
     } finally {
       setSending(false);
     }

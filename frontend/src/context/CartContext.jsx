@@ -10,14 +10,16 @@ export const CartProvider = ({ children }) => {
   const { user } = useAuth();
 
   const fetchCart = useCallback(async () => {
-    if (!user) {
+    const token = localStorage.getItem('token');
+    const isLocalFallback = !user?._id || String(user._id).startsWith('guest_');
+    if (!user || !token || isLocalFallback) {
       setCart([]);
       setLoading(false);
       return;
     }
     try {
       const res = await API.get('/profile/me');
-      setCart(res.data.user.cart || []);
+      setCart(res.data?.user?.cart || []);
     } catch (err) {
       console.error('Fetch cart error:', err);
     } finally {
@@ -32,22 +34,20 @@ export const CartProvider = ({ children }) => {
   const toggleCartItem = useCallback(async (noteId) => {
     try {
       const res = await API.post('/profile/cart/toggle', { noteId });
-      // ✅ OPTIMIZATION: Nayi API call karne ke bajaye direct backend response se state update karo
-      if (res.data.cart) {
+      if (Array.isArray(res.data?.cart)) {
         setCart(res.data.cart);
       } else {
-        // Fallback agar backend sirf message bhej raha ho
-        fetchCart(); 
+        await fetchCart();
       }
       return res.data.message;
     } catch (err) {
       console.error('Toggle cart error:', err);
       throw err;
     }
-  }, [fetchCart]); // Using useCallback as suggested
+  }, [fetchCart]);
 
   const isInCart = useCallback((noteId) => {
-    return cart.some(item => item._id === noteId);
+    return cart.some((item) => String(item?._id || item) === String(noteId));
   }, [cart]);
 
   const clearCart = useCallback(() => setCart([]), []);

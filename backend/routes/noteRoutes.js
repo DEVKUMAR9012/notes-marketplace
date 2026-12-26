@@ -18,7 +18,7 @@ const {
   getPublicStats,
   getCategoryStats
 } = require('../controllers/noteController');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, admin } = require('../middleware/authMiddleware');
 const upload = require('../middleware/uploadMiddleware');
 
 // ✅ FIXED: Route ordering - SPECIFIC routes BEFORE dynamic routes!
@@ -37,7 +37,7 @@ router.post(
   ]),
   createNote
 );
-router.post('/generate-summaries', bulkGenerateAISummaries); // AI bulk summarizer
+router.post('/generate-summaries', protect, admin, bulkGenerateAISummaries); // Admin-only AI bulk summarizer
 
 // 2️⃣ PUBLIC LIST ROUTE
 router.get('/', getNotes);

@@ -47,16 +47,19 @@ API_KEYS.forEach(key => {
  * If ALL keys are in cooldown, picks the one that recovers soonest.
  */
 function getBestKey() {
+  if (API_KEYS.length === 0) {
+    throw new Error('[GeminiKeyManager] No valid Gemini API keys configured in .env.');
+  }
   const now = Date.now();
   let bestKey = null;
   let bestScore = -Infinity;
 
   for (const key of API_KEYS) {
     const s = keyState.get(key);
-    if (s.cooldownUntil > now) continue;          // skip keys in cooldown
+    if (s.cooldownUntil > now) continue; // skip keys in cooldown
 
-    // Higher score = better. Penalise failures, reward freshness.
-    const score = -s.failures * 1000 - (now - s.lastUsed) * 0.001;
+    // Higher score = better. Penalise failures strongly, reward longer idle time (LRU).
+    const score = -s.failures * 10000 + Math.min(now - s.lastUsed, 1000000) * 0.001;
     if (score > bestScore) { bestScore = score; bestKey = key; }
   }
 
@@ -70,7 +73,6 @@ function getBestKey() {
     console.warn(`⚠️  [GeminiKeyManager] All keys in cooldown. Next recovery in ${Math.ceil((earliest - now) / 1000)}s`);
   }
 
-  keyState.get(bestKey).lastUsed = now;
   return bestKey;
 }
 
@@ -115,19 +117,21 @@ function markSuccess(key) {
  * @throws  {Error}        — after all retries exhausted
  */
 async function callGeminiWithFallback(requestFn, options = {}) {
-  const maxRetries = options.maxRetries ?? Math.min(API_KEYS.length, 8);
+  if (API_KEYS.length === 0) {
+    throw new Error('[GeminiKeyManager] No valid Gemini API keys configured in .env.');
+  }
+  const maxRetries = Math.max(1, options.maxRetries ?? Math.min(API_KEYS.length, 8));
   const triedKeys  = new Set();
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     // Pick a key we haven't tried yet this call (if possible)
     let key = getBestKey();
     if (triedKeys.has(key)) {
-      // Find any untried key
       const untried = API_KEYS.find(k => !triedKeys.has(k));
       if (untried) key = untried;
-      // else: re-use the best (all tried — can still retry after cooldowns)
     }
     triedKeys.add(key);
+    keyState.get(key).lastUsed = Date.now();
 
     const genAI = new GoogleGenerativeAI(key);
     try {

@@ -194,7 +194,8 @@ const UserManagementTab = () => {
           </div>
         ) : (
           <List
-            height={450}
+            defaultHeight={450}
+            style={{ height: 450, width: '100%' }}
             rowCount={filtered.length}
             rowHeight={68}
             rowComponent={UserRow}

@@ -8,10 +8,11 @@ const nodemailer = require('nodemailer');
 const EmailLog = require('../models/EmailLog');
 
 // Create reusable transporter object using SMTP transport
+const smtpPort = Number(process.env.SMTP_PORT) || 465;
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
-  port: process.env.SMTP_PORT || 465,
-  secure: process.env.SMTP_PORT == 465, // true for 465, false for other ports
+  port: smtpPort,
+  secure: smtpPort === 465, // true for 465, false for other ports
   auth: {
     user: process.env.SMTP_USER,
     pass: process.env.SMTP_PASS,
@@ -40,7 +41,10 @@ const sendEmail = async (options) => {
 
   try {
     const fromName = (process.env.FROM_NAME || 'Notes Marketplace').trim();
-    const fromEmail = (process.env.SMTP_USER || process.env.FROM_EMAIL).trim();
+    const fromEmail = (process.env.SMTP_USER || process.env.FROM_EMAIL || '').trim();
+    if (!fromEmail || !options.email) {
+      throw new Error('Missing sender or recipient email address');
+    }
 
     // Send mail with defined transport object
     const info = await transporter.sendMail({

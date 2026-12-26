@@ -8,6 +8,7 @@ const EmailLog = require('../models/EmailLog');
 const sendEmail = require('../utils/sendEmail');
 const templates = require('../utils/emailTemplates');
 const Contact = require('../models/Contact');
+const { escapeHtml, isValidObjectId, isValidEmail, clampInt } = require('../utils/validators');
 
 // ═══════════════════════════════════════════════════════════════
 // POST /api/email/campaign   (Admin only)
@@ -79,8 +80,8 @@ exports.sendCampaign = async (req, res) => {
 // ═══════════════════════════════════════════════════════════════
 exports.getEmailLogs = async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const page = clampInt(req.query.page, 1, 1, 10000);
+    const limit = clampInt(req.query.limit, 20, 1, 100);
     const skip = (page - 1) * limit;
 
     const filter = {};
@@ -166,7 +167,7 @@ exports.getEmailStats = async (req, res) => {
 exports.unsubscribe = async (req, res) => {
   try {
     const { uid } = req.query;
-    if (!uid) {
+    if (!uid || !isValidObjectId(uid)) {
       return res.status(400).send('<h2>Invalid unsubscribe link.</h2>');
     }
 
@@ -246,35 +247,45 @@ exports.sendTestEmail = async (req, res) => {
 // ═══════════════════════════════════════════════════════════════
 exports.submitContactForm = async (req, res) => {
   try {
-    const { name, email, subject, message } = req.body;
-    if (!name || !email || !message) {
+    const cleanName = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const cleanEmail = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const cleanSubject = typeof req.body.subject === 'string' && req.body.subject.trim()
+      ? req.body.subject.trim()
+      : 'General Inquiry';
+    const cleanMessage = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+
+    if (!cleanName || !cleanEmail || !cleanMessage) {
       return res.status(400).json({ success: false, message: 'Name, email, and message are required' });
     }
+    if (!isValidEmail(cleanEmail)) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid email address' });
+    }
 
-    // Save to database
-    await Contact.create({ name, email, subject, message });
+    // Save to database (subject always populated to satisfy schema)
+    await Contact.create({ name: cleanName, email: cleanEmail, subject: cleanSubject, message: cleanMessage });
 
     const adminEmail = process.env.SMTP_USER || process.env.FROM_EMAIL;
-    
-    // Construct the email body that will be sent to the admin
+
+    // Escape all user-supplied fields to prevent HTML injection / XSS in admin email
     const htmlBody = `
       <div style="font-family: Arial, sans-serif; padding: 20px; background-color: #f4f4f5; color: #1f2937;">
         <h2 style="color: #7c3aed;">New Contact Form Submission</h2>
-        <p><strong>From:</strong> ${name} (${email})</p>
-        <p><strong>Subject:</strong> ${subject || 'No Subject'}</p>
+        <p><strong>From:</strong> ${escapeHtml(cleanName)} (${escapeHtml(cleanEmail)})</p>
+        <p><strong>Subject:</strong> ${escapeHtml(cleanSubject)}</p>
         <hr style="border: 1px solid #e5e7eb; margin: 20px 0;" />
         <p><strong>Message:</strong></p>
-        <div style="background-color: white; padding: 15px; border-radius: 8px; border: 1px solid #e5e7eb; white-space: pre-wrap;">${message}</div>
+        <div style="background-color: white; padding: 15px; border-radius: 8px; border: 1px solid #e5e7eb; white-space: pre-wrap;">${escapeHtml(cleanMessage)}</div>
       </div>
     `;
 
-    // Send email to admin
-    await sendEmail({
-      email: adminEmail,
-      subject: `[Contact Form] ${subject || 'New Message'} from ${name}`,
-      html: htmlBody,
-      type: 'contact_form'
-    });
+    if (adminEmail) {
+      await sendEmail({
+        email: adminEmail,
+        subject: `[Contact Form] ${cleanSubject} from ${cleanName}`,
+        html: htmlBody,
+        type: 'contact_form',
+      });
+    }
 
     res.status(200).json({ success: true, message: 'Message sent successfully' });
   } catch (err) {

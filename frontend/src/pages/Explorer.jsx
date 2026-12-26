@@ -8,10 +8,10 @@ import {
 import API from '../utils/api';
 import { downloadPdf, buildPdfUrl } from '../utils/downloadPdf';
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 import PDFThumbnail from '../components/PDFThumbnail';
 import BuyModal from '../components/BuyModal';
 import { showToast } from '../components/Toast';
-import { usePdfPreview } from '../hooks/usePdfPreview';
 
 // ─── WISHLIST HOOK (persisted in localStorage) ───────────────────────────────
 const useWishlist = () => {
@@ -58,166 +58,6 @@ const SkeletonCard = () => (
   </div>
 );
 
-
-// ─── PREVIEW MODAL ────────────────────────────────────────────────────────────
-const PreviewModal = ({ note, onClose, onBuy }) => {
-  const modalRef = useRef(null);
-  const [purchaseStatus, setPurchaseStatus] = useState(null);
-
-  const isPaid      = note.price > 0;
-  const canViewFull = !isPaid || purchaseStatus === true;
-
-  // ── Scroll lock ──────────────────────────────────────────────────────────
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = prev; };
-  }, []);
-
-  // ── Focus trap + Escape (combined, no duplicate handlers) ────────────────
-  useEffect(() => {
-    if (!modalRef.current) return;
-    const focusable = modalRef.current.querySelectorAll(
-      'button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])'
-    );
-    const first = focusable[0];
-    const last  = focusable[focusable.length - 1];
-    const handleKey = (e) => {
-      if (e.key === 'Escape') { onClose(); return; }
-      if (e.key !== 'Tab') return;
-      if (e.shiftKey) {
-        if (document.activeElement === first) { e.preventDefault(); last?.focus(); }
-      } else {
-        if (document.activeElement === last)  { e.preventDefault(); first?.focus(); }
-      }
-    };
-    document.addEventListener('keydown', handleKey);
-    first?.focus();
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [onClose]);
-
-  // ── Purchase check (AbortController – no deprecated CancelToken) ─────────
-  useEffect(() => {
-    if (!isPaid) { setPurchaseStatus(null); return; }
-    const ctrl = new AbortController();
-    API.get(`/notes/${note._id}/check-purchase`)
-      .then(r => { if (!ctrl.signal.aborted) setPurchaseStatus(r.data.purchased === true); })
-      .catch(err => { if (err?.name !== 'AbortError' && !ctrl.signal.aborted) setPurchaseStatus(false); });
-    return () => ctrl.abort();
-  }, [note._id, isPaid]);
-
-  // ── PDF preview pages (shared hook – memory-safe, canvas cleanup) ────────
-  const { pages, loading: pagesLoading } = usePdfPreview(
-    note.pdfUrl,
-    !!(isPaid && purchaseStatus === false),
-    3
-  );
-
-  const absUrl = (url) => {
-    if (!url) return '';
-    if (url.startsWith('http')) return url;
-    return `${process.env.REACT_APP_API_URL?.replace(/\/api$/, '') || 'http://localhost:5000'}${url}`;
-  };
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      onClick={onClose}
-      className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
-      aria-hidden="true"
-    >
-      <motion.div
-        ref={modalRef}
-        initial={{ scale: 0.85, opacity: 0, y: 30 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.85, opacity: 0, y: 30 }}
-        transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-        onClick={e => e.stopPropagation()}
-        className="relative w-full max-w-4xl rounded-2xl overflow-hidden shadow-2xl theme-card"
-        style={{ height: 'clamp(70vh, 85vh, 90vh)' }}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Preview: ${note.title}`}
-      >
-        <div className="flex items-center justify-between px-5 py-3 border-b" style={{ background: 'var(--surface-raised)', borderColor: 'var(--border)' }}>
-          <div className="truncate pr-4">
-            <p className="text-gray-900 font-semibold text-sm truncate">{note.title}</p>
-            <p className="text-gray-500 text-xs">
-              {note.subject}{note.semester ? ` • Sem ${note.semester}` : ''}
-              {isPaid && !canViewFull && <span className="ml-2 text-amber-400 font-medium">🔒 Preview — first 3 pages</span>}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 flex-shrink-0">
-            {canViewFull && (
-              <button
-                onClick={() => downloadPdf(absUrl(note.pdfUrl), note.title)}
-                aria-label="Download PDF"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-white font-medium transition btn-accent"
-              >
-                <FiDownload aria-hidden="true" /> {isPaid ? 'Download' : 'Open Full'}
-              </button>
-            )}
-            <button
-              onClick={onClose}
-              aria-label="Close preview"
-              className="p-1.5 hover:bg-black/10 rounded-lg transition text-gray-500 hover:text-gray-800"
-            >
-              <FiX className="text-lg" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        {isPaid && purchaseStatus === null ? (
-          <div className="w-full flex items-center justify-center" style={{ height: 'calc(100% - 57px)' }} role="status">
-            <div className="w-8 h-8 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-          </div>
-        ) : canViewFull ? (
-          <iframe
-            src={`${absUrl(note.pdfUrl)}#toolbar=0&navpanes=0`}
-            className="w-full bg-white"
-            style={{ height: 'calc(100% - 57px)' }}
-            title={`PDF: ${note.title}`}
-          />
-        ) : (
-          <div className="overflow-y-auto relative" style={{ height: 'calc(100% - 57px)', background: 'var(--surface)' }}>
-            {pagesLoading ? (
-              <div className="flex flex-col items-center justify-center h-64 gap-3" role="status">
-                <div className="w-8 h-8 border-2 border-white/30 border-t-violet-400 rounded-full animate-spin" />
-                <p className="text-gray-500 text-sm">Loading preview...</p>
-              </div>
-            ) : (
-              <>
-                {pages.map((src, i) => (
-                  <div key={i} className="relative">
-                    <img src={src} alt={`Preview page ${i + 1}`} className="w-full block" />
-                    {i === pages.length - 1 && (
-                      <div className="absolute inset-0 pointer-events-none" aria-hidden="true"
-                        style={{ background: 'linear-gradient(to bottom, transparent 20%, rgba(7,7,15,0.85) 65%, rgba(7,7,15,1) 100%)' }}
-                      />
-                    )}
-                  </div>
-                ))}
-                <div className="sticky bottom-0 w-full backdrop-blur-lg border-t p-5 text-center" style={{ background: 'rgba(255,255,255,0.95)', borderColor: 'var(--border)' }}>
-                  <div className="text-3xl mb-2" aria-hidden="true">🔒</div>
-                  <p className="text-white font-bold text-base mb-1">Preview ends here</p>
-                  <p className="text-gray-400 text-xs mb-4">Purchase to unlock all pages and download</p>
-                  <motion.button
-                    whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
-                    onClick={() => { onClose(); onBuy(note); }}
-                    aria-label={`Buy full access for ₹${note.price}`}
-                    className="px-7 py-2.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 rounded-xl text-white font-bold text-sm shadow-lg shadow-violet-500/30 transition-all"
-                  >
-                    Buy ₹{note.price} — Unlock Full Access
-                  </motion.button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </motion.div>
-    </motion.div>
-  );
-};
 
 // ─── TILT CARD WRAPPER ────────────────────────────────────────────────────────
 const TiltCard = ({ children, className }) => {
@@ -288,7 +128,7 @@ const NoteCard = forwardRef(({ note, onPreview, onBuy, onAddToCart, gradient, is
           <div className="relative h-36 sm:h-52 flex-shrink-0 overflow-hidden">
             <div className={`absolute inset-0 bg-gradient-to-br ${gradient}`} />
             <div className="absolute inset-0"><PDFThumbnail pdfUrl={note.pdfUrl} title={note.title} note={note} /></div>
-            
+
             {/* Hover overlay buttons */}
             <AnimatePresence>
               {hovered && (
@@ -349,11 +189,10 @@ const NoteCard = forwardRef(({ note, onPreview, onBuy, onAddToCart, gradient, is
                 {note.title}
               </h3>
               <div className="flex flex-wrap gap-1.5 mb-3">
-                <span className={`text-[11px] px-2 py-0.5 rounded-full border ${
-                  note.itemType === 'book'
-                    ? 'bg-pink-100 text-pink-500 border-pink-200'
-                    : 'bg-coral-50 text-coral-500 border-coral-200'
-                }`}>
+                <span className={`text-[11px] px-2 py-0.5 rounded-full border ${note.itemType === 'book'
+                  ? 'bg-pink-100 text-pink-500 border-pink-200'
+                  : 'bg-coral-50 text-coral-500 border-coral-200'
+                  }`}>
                   {note.itemType === 'book' ? '📚 Book' : '📝 Note'}
                 </span>
                 <span className="text-[11px] bg-black/5 text-gray-600 border border-black/10 px-2 py-0.5 rounded-full">
@@ -402,8 +241,8 @@ const NoteCard = forwardRef(({ note, onPreview, onBuy, onAddToCart, gradient, is
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
                   className={`relative w-full py-1.5 px-3 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1.5 transition-all overflow-hidden ${showAI
-                      ? 'bg-coral-50 border border-coral-300 text-coral-600'
-                      : 'bg-black/5 border border-black/10 text-gray-500 hover:text-coral-500 hover:border-coral-300 hover:bg-coral-50'
+                    ? 'bg-coral-50 border border-coral-300 text-coral-600'
+                    : 'bg-black/5 border border-black/10 text-gray-500 hover:text-coral-500 hover:border-coral-300 hover:bg-coral-50'
                     }`}
                 >
                   <AnimatePresence>
@@ -492,7 +331,7 @@ export default function Explorer() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [pagination, setPagination] = useState({ page: 1, hasMore: true, total: 0 });
-  
+
   // Initialize with URL values
   const [searchInput, setSearchInput] = useState(querySearch);
   const [suggestions, setSuggestions] = useState([]);
@@ -506,15 +345,16 @@ export default function Explorer() {
     minRating: ''
   });
   const [activeTab, setActiveTab] = useState('all');
-  const [previewNote, setPreviewNote] = useState(null);
   const [buyNote, setBuyNote] = useState(null);
   const { wishlist, toggle: toggleWishlist } = useWishlist();
   const { user } = useAuth();
-  
+  const { toggleCartItem } = useCart();
+
   const debouncedSearch = useDebounce(searchInput, 400);
   const searchRef = useRef(null);
   const sentinelRef = useRef(null);
   const isFetchingRef = useRef(false);
+  const requestSeqRef = useRef(0);
 
   // Sync params changes back to state (e.g. when back-navigating or using Navbar)
   useEffect(() => {
@@ -544,31 +384,50 @@ export default function Explorer() {
     return params;
   }, [debouncedSearch, filters, getSortParams]);
 
-  // Fetch notes (resets list when filters/tab changes)
+  // Fetch notes (resets list when filters/tab changes; sequence counter discards stale responses)
   const fetchNotes = useCallback(async () => {
-    if (isFetchingRef.current) return;
+    const reqId = ++requestSeqRef.current;
     isFetchingRef.current = true;
     setLoading(true);
     try {
       const { data } = await API.get('/notes', { params: buildParams(1) });
+      if (reqId !== requestSeqRef.current) return;
       setNotes(data.notes || []);
       setPagination({ page: 1, hasMore: data.pagination.hasMore, total: data.pagination.total });
-    } catch (e) { console.error(e); }
-    finally { setLoading(false); isFetchingRef.current = false; }
+    } catch (e) {
+      if (reqId === requestSeqRef.current) console.error(e);
+    } finally {
+      if (reqId === requestSeqRef.current) {
+        setLoading(false);
+        isFetchingRef.current = false;
+      }
+    }
   }, [buildParams]);
 
-  // Load next page (preserves current tab & filters)
+  // Load next page (deduplicates notes by _id)
   const loadMore = useCallback(async () => {
     if (isFetchingRef.current || !pagination.hasMore) return;
+    const reqId = requestSeqRef.current;
     isFetchingRef.current = true;
     setLoadingMore(true);
     try {
       const nextPage = pagination.page + 1;
       const { data } = await API.get('/notes', { params: buildParams(nextPage) });
-      setNotes(prev => [...prev, ...(data.notes || [])]);
+      if (reqId !== requestSeqRef.current) return;
+      setNotes((prev) => {
+        const seen = new Set(prev.map((n) => n._id));
+        const uniqueNext = (data.notes || []).filter((n) => !seen.has(n._id));
+        return [...prev, ...uniqueNext];
+      });
       setPagination({ page: nextPage, hasMore: data.pagination.hasMore, total: data.pagination.total });
-    } catch (e) { console.error(e); }
-    finally { setLoadingMore(false); isFetchingRef.current = false; }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      if (reqId === requestSeqRef.current) {
+        setLoadingMore(false);
+        isFetchingRef.current = false;
+      }
+    }
   }, [pagination, buildParams]);
 
   // Always fetch on mount, and whenever debouncedSearch, activeTab, or filters change
@@ -616,10 +475,10 @@ export default function Explorer() {
   const handleAddToCart = async (note) => {
     try {
       if (!user) return showToast('Please login first to use cart', 'error');
-      await API.post('/profile/cart/toggle', { noteId: note._id });
-      showToast(`Added "${note.title}" to cart`, 'success');
+      const message = await toggleCartItem(note._id);
+      showToast(message || `Updated "${note.title}" in cart`, 'success');
     } catch (e) {
-      showToast('Failed to add to cart', 'error');
+      showToast(e.message || 'Failed to update cart', 'error');
     }
   };
 
@@ -695,7 +554,7 @@ export default function Explorer() {
               <p className="text-xs text-gray-500">Search, filter, and access study materials instantly</p>
             </div>
           </div>
-          
+
           {/* Quick Stats */}
           {!isLoading && (
             <div className="px-4 py-2 border rounded-2xl flex items-center gap-2" style={{ background: 'var(--surface-raised)', borderColor: 'var(--border)' }}>

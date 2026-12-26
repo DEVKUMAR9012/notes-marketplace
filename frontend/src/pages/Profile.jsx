@@ -7,11 +7,10 @@ import {
   FiUser, FiMail, FiMapPin, FiUpload, FiDownload,
   FiDollarSign, FiBook, FiEdit2, FiCheck,
   FiCamera, FiTrendingUp, FiShoppingBag, FiEye, FiHeart,
-  FiMessageSquare, FiUserPlus, FiFlag, FiLinkedin, FiInstagram, FiMessageCircle, FiAward, FiStar, FiX
+  FiMessageSquare, FiUserPlus, FiFlag, FiLinkedin, FiInstagram, FiMessageCircle, FiAward, FiStar
 } from 'react-icons/fi';
 import API, { API_BASE_URL } from '../utils/api';
-import GoogleSignInButton from '../components/GoogleSignInButton';
-
+import { buildPdfUrl } from '../utils/downloadPdf';
 // ─── Stat Card ────────────────────────────────────────────────────────────────
 const StatCard = ({ icon: Icon, label, value, color, sub }) => (
   <motion.div
@@ -51,7 +50,7 @@ const NoteRow = ({ note, type }) => (
     )}
     {type === 'purchased' && (
       <a
-        href={`${API_BASE_URL}${note.pdfUrl?.startsWith('/') ? '' : '/'}${note.pdfUrl}`}
+        href={buildPdfUrl(note.pdfUrl, API_BASE_URL)}
         target="_blank"
         rel="noopener noreferrer"
         className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-white text-xs transition flex-shrink-0 btn-accent"
@@ -112,9 +111,9 @@ const CSSBarChart = ({ data, dataKey, color }) => {
 export default function Profile() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user: authUser, isGuest, login } = useAuth();
+  const { user: authUser, isGuest } = useAuth();
   const authUserId = authUser?._id;
-  
+
   const isOwnProfile = !id || id === authUser?._id;
 
   const [profile, setProfile] = useState(null);
@@ -138,7 +137,6 @@ export default function Profile() {
 
   // Guest Upgrade State
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
-  const [upgrading, setUpgrading] = useState(false);
 
   const fetchProfile = useCallback(async () => {
     try {
@@ -228,9 +226,9 @@ export default function Profile() {
     { id: 'activity', label: 'Activity', icon: FiAward },
     { id: 'wallet', label: 'Wallet', icon: FiDollarSign },
   ];
-  
-  const tabs = isOwnProfile 
-    ? allTabs 
+
+  const tabs = isOwnProfile
+    ? allTabs
     : allTabs.filter(t => !['purchased', 'wishlist', 'wallet'].includes(t.id));
 
   if (loading) {
@@ -271,12 +269,12 @@ export default function Profile() {
   if (!editForm.stream) missingFields.push('Stream');
 
   // ─── Real Achievement Logic ──────────────────────────────────────────────
-  const avgRating = profile.uploadedNotes?.length 
-    ? profile.uploadedNotes.reduce((acc, n) => acc + (n.rating || 0), 0) / profile.uploadedNotes.length 
+  const avgRating = profile.uploadedNotes?.length
+    ? profile.uploadedNotes.reduce((acc, n) => acc + (n.rating || 0), 0) / profile.uploadedNotes.length
     : 0;
   const totalDownloads = profile.uploadedNotes?.reduce((acc, n) => acc + (n.downloads || 0), 0) || 0;
   const positiveFeedback = profile.uploadedNotes?.every(n => (n.rating || 0) >= 4) && profile.uploadedNotes.length > 0;
-  
+
   const achievements = [
     {
       id: 'top-rated',
@@ -313,11 +311,18 @@ export default function Profile() {
   ];
 
   const timelineEvents = [
-    { title: 'Joined Notes Marketplace', time: new Date(profile.createdAt).toLocaleDateString('en-US', {month: 'long', year: 'numeric'}) },
-    ...(profile.uploadedNotes || []).slice(0, 5).map(n => ({
-      title: `Uploaded "${n.title}"`,
-      time: new Date(n.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
-    })).sort((a, b) => new Date(b.time) - new Date(a.time))
+    ...(profile.uploadedNotes || [])
+      .slice()
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .slice(0, 5)
+      .map(n => ({
+        title: `Uploaded "${n.title}"`,
+        time: new Date(n.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+      })),
+    {
+      title: 'Joined Notes Marketplace',
+      time: new Date(profile.createdAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+    },
   ];
 
   return (
@@ -329,7 +334,7 @@ export default function Profile() {
       </div>
 
       <div className="relative z-10 max-w-6xl mx-auto px-3 sm:px-6 py-8 sm:py-12">
-        
+
         {/* Guest Banner */}
         {isOwnProfile && isGuest && (
           <div className="mb-6 theme-card rounded-2xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-2 border-violet-500/30 bg-violet-500/5">
@@ -373,29 +378,29 @@ export default function Profile() {
           {/* Header Cover Image/Gradient */}
           <div className="h-40 sm:h-56 w-full relative overflow-hidden bg-[#1a103c]">
             {profile.headerImage ? (
-               <img src={profile.headerImage} alt="Cover" className="w-full h-full object-cover relative z-0 border-b-2 border-teal-500/30" />
+              <img src={profile.headerImage} alt="Cover" className="w-full h-full object-cover relative z-0 border-b-2 border-teal-500/30" />
             ) : (
-               <>
-                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_30%,_#4c1d95_0%,_transparent_50%)]" />
-                 <div className="absolute inset-0 bg-[radial-gradient(circle_at_80%_80%,_#701a75_0%,_transparent_50%)]" />
-                 <div className="absolute inset-0 bg-black/40 backdrop-blur-3xl" />
-               </>
+              <>
+                <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_30%,_#4c1d95_0%,_transparent_50%)]" />
+                <div className="absolute inset-0 bg-[radial-gradient(circle_at_80%_80%,_#701a75_0%,_transparent_50%)]" />
+                <div className="absolute inset-0 bg-black/40 backdrop-blur-3xl" />
+              </>
             )}
             {editing && (
-               <div className="absolute top-4 right-4">
-                 <input 
-                   placeholder="Cover Image URL (Optional)"
-                   value={editForm.headerImage}
-                   onChange={(e) => setEditForm({...editForm, headerImage: e.target.value})}
-                   className="bg-black/50 text-white text-xs px-3 py-1.5 rounded-lg border border-white/20 outline-none backdrop-blur-md"
-                 />
-               </div>
+              <div className="absolute top-4 right-4">
+                <input
+                  placeholder="Cover Image URL (Optional)"
+                  value={editForm.headerImage}
+                  onChange={(e) => setEditForm({ ...editForm, headerImage: e.target.value })}
+                  className="bg-black/50 text-white text-xs px-3 py-1.5 rounded-lg border border-white/20 outline-none backdrop-blur-md"
+                />
+              </div>
             )}
           </div>
 
           <div className="px-6 sm:px-8 pb-8 relative z-20">
             <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between gap-6 -mt-16 sm:-mt-20 mb-4">
-              
+
               {/* Avatar & Badges */}
               <div className="flex flex-col gap-3">
                 <div className="relative">
@@ -425,7 +430,7 @@ export default function Profile() {
                     <button onClick={() => navigate('/chat', { state: { startChatWith: profile } })} className="flex items-center gap-2 px-4 py-2 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-medium transition text-gray-300">
                       <FiMessageSquare /> Message Seller
                     </button>
-                    <button 
+                    <button
                       onClick={async () => {
                         try {
                           await API.post('/profile/follow/toggle', { targetUserId: profile._id });
@@ -433,21 +438,20 @@ export default function Profile() {
                           setIsFollowing(newStatus);
                           setProfile(p => ({
                             ...p,
-                            followers: newStatus 
-                              ? [...(p.followers || []), authUser._id] 
+                            followers: newStatus
+                              ? [...(p.followers || []), authUser._id]
                               : (p.followers || []).filter(id => String(id) !== String(authUser._id))
                           }));
                         } catch (e) { console.error('Follow error:', e); }
                       }}
-                      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition shadow-lg ${
-                        isFollowing 
-                          ? 'bg-white/10 hover:bg-white/20 text-gray-300 border border-white/10'
-                          : 'bg-violet-600 hover:bg-violet-700 text-white shadow-violet-500/20'
-                      }`}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition shadow-lg ${isFollowing
+                        ? 'bg-white/10 hover:bg-white/20 text-gray-300 border border-white/10'
+                        : 'bg-violet-600 hover:bg-violet-700 text-white shadow-violet-500/20'
+                        }`}
                     >
                       {isFollowing ? <FiCheck /> : <FiUserPlus />} {isFollowing ? 'Following' : 'Follow'}
                     </button>
-                    <button 
+                    <button
                       title="Report"
                       onClick={() => setShowReportModal(true)}
                       className="p-2.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-xl transition"
@@ -482,19 +486,19 @@ export default function Profile() {
             <div className="max-w-3xl">
               {editing ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
-                  <input value={editForm.name} onChange={e => setEditForm({...editForm, name: e.target.value})} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition" placeholder="Full Name" />
-                  <input value={editForm.college} onChange={e => setEditForm({...editForm, college: e.target.value})} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition" placeholder="College / University" />
-                  <input value={editForm.stream} onChange={e => setEditForm({...editForm, stream: e.target.value})} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition" placeholder="Stream / Class (e.g., JEE Aspirant, B.Tech CS)" />
-                  <input value={editForm.expertise} onChange={e => setEditForm({...editForm, expertise: e.target.value})} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition" placeholder="Expertise (e.g., Physics, Data Structures)" />
-                  <input value={editForm.phoneNumber} onChange={e => setEditForm({...editForm, phoneNumber: e.target.value})} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition" placeholder="Phone Number (Private)" />
-                  <textarea value={editForm.bio} onChange={e => setEditForm({...editForm, bio: e.target.value})} rows={1} className="sm:col-span-2 bg-white/8 border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition resize-none" placeholder="Short bio about yourself..." />
-                  
+                  <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition" placeholder="Full Name" />
+                  <input value={editForm.college} onChange={e => setEditForm({ ...editForm, college: e.target.value })} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition" placeholder="College / University" />
+                  <input value={editForm.stream} onChange={e => setEditForm({ ...editForm, stream: e.target.value })} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition" placeholder="Stream / Class (e.g., JEE Aspirant, B.Tech CS)" />
+                  <input value={editForm.expertise} onChange={e => setEditForm({ ...editForm, expertise: e.target.value })} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition" placeholder="Expertise (e.g., Physics, Data Structures)" />
+                  <input value={editForm.phoneNumber} onChange={e => setEditForm({ ...editForm, phoneNumber: e.target.value })} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition" placeholder="Phone Number (Private)" />
+                  <textarea value={editForm.bio} onChange={e => setEditForm({ ...editForm, bio: e.target.value })} rows={1} className="sm:col-span-2 bg-white/8 border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition resize-none" placeholder="Short bio about yourself..." />
+
                   {/* Social Links Form */}
                   <div className="sm:col-span-2 mt-2"><p className="text-xs text-gray-400 mb-2 font-semibold uppercase tracking-wider">Social Links</p></div>
-                  <input value={editForm.socialLinks.whatsapp} onChange={e => setEditForm({...editForm, socialLinks: {...editForm.socialLinks, whatsapp: e.target.value}})} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2 text-white text-sm outline-none" placeholder="WhatsApp Number" />
-                  <input value={editForm.socialLinks.telegram} onChange={e => setEditForm({...editForm, socialLinks: {...editForm.socialLinks, telegram: e.target.value}})} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2 text-white text-sm outline-none" placeholder="Telegram Username" />
-                  <input value={editForm.socialLinks.linkedin} onChange={e => setEditForm({...editForm, socialLinks: {...editForm.socialLinks, linkedin: e.target.value}})} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2 text-white text-sm outline-none" placeholder="LinkedIn URL" />
-                  <input value={editForm.socialLinks.instagram} onChange={e => setEditForm({...editForm, socialLinks: {...editForm.socialLinks, instagram: e.target.value}})} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2 text-white text-sm outline-none" placeholder="Instagram Username" />
+                  <input value={editForm.socialLinks.whatsapp} onChange={e => setEditForm({ ...editForm, socialLinks: { ...editForm.socialLinks, whatsapp: e.target.value } })} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2 text-white text-sm outline-none" placeholder="WhatsApp Number" />
+                  <input value={editForm.socialLinks.telegram} onChange={e => setEditForm({ ...editForm, socialLinks: { ...editForm.socialLinks, telegram: e.target.value } })} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2 text-white text-sm outline-none" placeholder="Telegram Username" />
+                  <input value={editForm.socialLinks.linkedin} onChange={e => setEditForm({ ...editForm, socialLinks: { ...editForm.socialLinks, linkedin: e.target.value } })} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2 text-white text-sm outline-none" placeholder="LinkedIn URL" />
+                  <input value={editForm.socialLinks.instagram} onChange={e => setEditForm({ ...editForm, socialLinks: { ...editForm.socialLinks, instagram: e.target.value } })} className="bg-white/8 border border-white/15 rounded-xl px-4 py-2 text-white text-sm outline-none" placeholder="Instagram Username" />
                 </div>
               ) : (
                 <>
@@ -506,16 +510,16 @@ export default function Profile() {
                     <span className="bg-coral-50 border border-coral-200 text-coral-600 text-[10px] px-1.5 py-0.5 rounded flex items-center gap-1 font-bold">🎓 Student</span>
                     <span className="bg-amber-50 border border-amber-200 text-amber-600 text-[10px] px-1.5 py-0.5 rounded flex items-center gap-1 font-bold"><FiStar className="fill-current" /> {profile.stars || 0} Stars</span>
                   </div>
-                  
+
                   {profile.stream && <p className="text-violet-400 text-sm font-semibold mb-2">{profile.stream}</p>}
-                  
+
                   <div className="flex flex-wrap items-center gap-3 text-sm text-gray-400 mb-3">
                     {profile.college && <span className="flex items-center gap-1"><FiMapPin className="text-xs" /> {profile.college}</span>}
-                    <span className="flex items-center gap-1"><FiMail className="text-xs" /> {profile.email}</span>
+                    {isOwnProfile && profile.email && <span className="flex items-center gap-1"><FiMail className="text-xs" /> {profile.email}</span>}
                   </div>
-                  
+
                   {profile.bio && <p className="text-sm text-gray-300 leading-relaxed mb-4 max-w-2xl">{profile.bio}</p>}
-                  
+
                   {profile.expertise && (
                     <div className="flex flex-wrap items-center gap-2 mb-5">
                       <span className="text-xs text-gray-500 font-medium">Expert in:</span>
@@ -537,7 +541,7 @@ export default function Profile() {
                         )}
                         {profile.socialLinks?.telegram && (
                           <a href={`https://t.me/${profile.socialLinks.telegram}`} target="_blank" rel="noopener noreferrer" title="Telegram" className="w-10 h-10 flex items-center justify-center rounded-xl bg-[#0088cc]/10 text-[#0088cc] hover:bg-[#0088cc] hover:text-white transition">
-                            <svg className="w-[18px] h-[18px]" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .24z"/></svg>
+                            <svg className="w-[18px] h-[18px]" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .24z" /></svg>
                           </a>
                         )}
                         {profile.socialLinks?.linkedin && (
@@ -580,18 +584,18 @@ export default function Profile() {
               <div className="space-y-6">
                 {/* Micro Stats (Mocked for trust) */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-2">
-                   <div className="bg-white/5 rounded-xl p-4 flex items-center gap-4 border border-white/5">
-                     <div className="w-10 h-10 rounded-full bg-blue-500/20 flex items-center justify-center"><FiMessageSquare className="text-blue-400" /></div>
-                     <div><p className="text-xs text-gray-400">Response Time</p><p className="text-lg font-bold text-white">&lt; 2 hours</p></div>
-                   </div>
-                   <div className="bg-white/5 rounded-xl p-4 flex items-center gap-4 border border-white/5">
-                     <div className="w-10 h-10 rounded-full bg-emerald-500/20 flex items-center justify-center"><FiCheck className="text-emerald-400" /></div>
-                     <div><p className="text-xs text-gray-400">Completion Rate</p><p className="text-lg font-bold text-white">100%</p></div>
-                   </div>
-                   <div className="bg-white/5 rounded-xl p-4 flex items-center gap-4 border border-white/5">
-                     <div className="w-10 h-10 rounded-full bg-fuchsia-500/20 flex items-center justify-center"><FiUser className="text-fuchsia-400" /></div>
-                     <div><p className="text-xs text-gray-400">Return Customers</p><p className="text-lg font-bold text-white">5+</p></div>
-                   </div>
+                  <div className="bg-white/5 rounded-xl p-4 flex items-center gap-4 border border-white/5">
+                    <div className="w-10 h-10 rounded-full bg-blue-500/20 flex items-center justify-center"><FiMessageSquare className="text-blue-400" /></div>
+                    <div><p className="text-xs text-gray-400">Response Time</p><p className="text-lg font-bold text-white">&lt; 2 hours</p></div>
+                  </div>
+                  <div className="bg-white/5 rounded-xl p-4 flex items-center gap-4 border border-white/5">
+                    <div className="w-10 h-10 rounded-full bg-emerald-500/20 flex items-center justify-center"><FiCheck className="text-emerald-400" /></div>
+                    <div><p className="text-xs text-gray-400">Completion Rate</p><p className="text-lg font-bold text-white">100%</p></div>
+                  </div>
+                  <div className="bg-white/5 rounded-xl p-4 flex items-center gap-4 border border-white/5">
+                    <div className="w-10 h-10 rounded-full bg-fuchsia-500/20 flex items-center justify-center"><FiUser className="text-fuchsia-400" /></div>
+                    <div><p className="text-xs text-gray-400">Return Customers</p><p className="text-lg font-bold text-white">5+</p></div>
+                  </div>
                 </div>
 
                 {/* Main Stats Grid */}
@@ -672,13 +676,13 @@ export default function Profile() {
                   <FiHeart className="text-pink-400 fill-pink-400" /> Saved Notes
                 </h3>
                 {profile.wishlist?.length === 0 ? (
-                   <div className="text-center py-16">
-                     <div className="text-5xl mb-3">❤️</div>
-                     <p className="text-gray-400">Wishlist empty</p>
-                   </div>
+                  <div className="text-center py-16">
+                    <div className="text-5xl mb-3">❤️</div>
+                    <p className="text-gray-400">Wishlist empty</p>
+                  </div>
                 ) : (
                   <div className="space-y-2">
-                     {profile.wishlist?.map(note => <NoteRow key={note._id} note={note} type="purchased" />)}
+                    {profile.wishlist?.map(note => <NoteRow key={note._id} note={note} type="purchased" />)}
                   </div>
                 )}
               </div>
@@ -686,36 +690,36 @@ export default function Profile() {
 
             {/* ACTIVITY TIMELINE */}
             {activeTab === 'activity' && (
-               <div className="bg-white/4 border border-white/10 rounded-2xl p-6">
-                 <h3 className="font-bold text-white text-base mb-6 flex items-center gap-2">
-                   <FiAward className="text-yellow-400" /> Recent Activity & Achievements
-                 </h3>
-                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                   {/* Timeline */}
-                   <div>
-                     <h4 className="text-xs text-gray-400 font-semibold uppercase tracking-wider mb-4">Timeline</h4>
-                     <div className="space-y-0 relative">
-                        {timelineEvents.map((ev, i) => (
-                          <TimelineRow key={i} title={ev.title} time={ev.time} />
-                        ))}
-                      </div>
+              <div className="bg-white/4 border border-white/10 rounded-2xl p-6">
+                <h3 className="font-bold text-white text-base mb-6 flex items-center gap-2">
+                  <FiAward className="text-yellow-400" /> Recent Activity & Achievements
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                  {/* Timeline */}
+                  <div>
+                    <h4 className="text-xs text-gray-400 font-semibold uppercase tracking-wider mb-4">Timeline</h4>
+                    <div className="space-y-0 relative">
+                      {timelineEvents.map((ev, i) => (
+                        <TimelineRow key={i} title={ev.title} time={ev.time} />
+                      ))}
                     </div>
-                    {/* Achievements */}
-                    <div>
-                      <h4 className="text-xs text-gray-400 font-semibold uppercase tracking-wider mb-4">Achievements</h4>
-                      <div className="grid grid-cols-2 gap-3">
-                        {achievements.map(ach => (
-                          <div key={ach.id} className={`border rounded-xl p-4 text-center transition-all ${ach.active ? 'bg-white/5 border-white/10 opacity-100' : 'bg-white/2 border-white/5 opacity-40 grayscale'}`}>
-                            <div className="text-3xl mb-2">{ach.icon}</div>
-                            <p className="text-xs text-white font-semibold">{ach.title}</p>
-                            <p className="text-[10px] text-gray-500 mt-1">{ach.active ? ach.sub : ach.desc}</p>
-                          </div>
-                        ))}
-                      </div>
+                  </div>
+                  {/* Achievements */}
+                  <div>
+                    <h4 className="text-xs text-gray-400 font-semibold uppercase tracking-wider mb-4">Achievements</h4>
+                    <div className="grid grid-cols-2 gap-3">
+                      {achievements.map(ach => (
+                        <div key={ach.id} className={`border rounded-xl p-4 text-center transition-all ${ach.active ? 'bg-white/5 border-white/10 opacity-100' : 'bg-white/2 border-white/5 opacity-40 grayscale'}`}>
+                          <div className="text-3xl mb-2">{ach.icon}</div>
+                          <p className="text-xs text-white font-semibold">{ach.title}</p>
+                          <p className="text-[10px] text-gray-500 mt-1">{ach.active ? ach.sub : ach.desc}</p>
+                        </div>
+                      ))}
                     </div>
+                  </div>
 
-                 </div>
-               </div>
+                </div>
+              </div>
             )}
 
             {/* WALLET */}
@@ -724,7 +728,7 @@ export default function Profile() {
           </motion.div>
         </AnimatePresence>
       </div>
-      
+
       {/* Report Modal */}
       <AnimatePresence>
         {showReportModal && (
@@ -760,7 +764,7 @@ export default function Profile() {
                 />
                 <div className="flex justify-end gap-3">
                   <button onClick={() => setShowReportModal(false)} className="px-4 py-2 text-sm text-gray-400 hover:text-white transition">Cancel</button>
-                  <button 
+                  <button
                     onClick={async () => {
                       if (!reportReason.trim()) return alert('Reason is required');
                       setReporting(true);
@@ -797,7 +801,7 @@ export default function Profile() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => !upgrading && setShowUpgradeModal(false)}
+            onClick={() => setShowUpgradeModal(false)}
           >
             <motion.div
               initial={{ scale: 0.9, opacity: 0, y: 20 }}
@@ -810,14 +814,33 @@ export default function Profile() {
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   ✨ Upgrade to Permanent Account
                 </h3>
-                <button onClick={() => !upgrading && setShowUpgradeModal(false)} className="text-gray-400 hover:text-white">✕</button>
+                <button onClick={() => setShowUpgradeModal(false)} className="text-gray-400 hover:text-white">✕</button>
               </div>
-              <div className="p-5 text-center">
-                <p className="text-sm text-gray-400 mb-6">
-                  Link your Google account to secure your session, access all features, and save your data permanently.
+              <div className="p-5 text-center space-y-4">
+                <p className="text-sm text-gray-400">
+                  Create a free permanent account with email and password to keep your cart, wishlist, and purchases forever.
                 </p>
-                <div className="flex justify-center mt-2">
-                  <GoogleSignInButton label="Sign in with Google to Upgrade" redirectTo="/profile" />
+                <div className="flex flex-col sm:flex-row gap-3 justify-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowUpgradeModal(false);
+                      navigate('/register', { state: { from: '/profile' } });
+                    }}
+                    className="px-5 py-2.5 bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold rounded-xl transition-all"
+                  >
+                    Create Free Account
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowUpgradeModal(false);
+                      navigate('/login');
+                    }}
+                    className="px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white text-sm font-semibold rounded-xl transition-all"
+                  >
+                    Sign In
+                  </button>
                 </div>
               </div>
             </motion.div>
@@ -850,20 +873,20 @@ function WalletTab({ profile, onRefresh }) {
   useEffect(() => { fetchWallet(); }, [fetchWallet]);
 
   const handleWithdraw = async () => {
-    if (!withdrawForm.amount || !withdrawForm.upiId) return alert('Fill all fields');
-    if (Number(withdrawForm.amount) < 50) return alert('Minimum withdrawal is ₹50');
+    if (!withdrawForm.amount || !withdrawForm.upiId) return toast.error('Fill all fields');
+    if (Number(withdrawForm.amount) < 50) return toast.error('Minimum withdrawal is ₹50');
     setWithdrawing(true);
     try {
-      const res = await API.post('/payment/withdraw', {
+      const res = await API.post('/payments/withdraw', {
         amount: Number(withdrawForm.amount),
         upiId: withdrawForm.upiId,
       });
-      alert(res.data.message);
+      toast.success(res.data.message);
       setWithdrawForm({ amount: '', upiId: '' });
       fetchWallet();
       onRefresh();
     } catch (err) {
-      alert(err.message || 'Withdrawal failed');
+      toast.error(err.message || 'Withdrawal failed');
     } finally {
       setWithdrawing(false);
     }
@@ -895,22 +918,22 @@ function WalletTab({ profile, onRefresh }) {
       </div>
 
       {/* Withdraw */}
-      <div className="bg-white/4 border border-white/10 rounded-2xl p-5">
-        <h3 className="font-bold text-white text-sm mb-4">💸 Withdraw Earnings</h3>
+      <div className="theme-card rounded-2xl p-5">
+        <h3 className="font-bold text-gray-900 text-sm mb-4">💸 Withdraw Earnings</h3>
         <div className="flex flex-col sm:flex-row gap-3">
           <input
             type="number"
             value={withdrawForm.amount}
             onChange={e => setWithdrawForm(f => ({ ...f, amount: e.target.value }))}
             placeholder="Amount (min ₹50)"
-            className="flex-1 bg-white/8 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition placeholder-gray-600"
+            className="flex-1 theme-input rounded-xl px-4 py-2.5 text-sm outline-none transition"
           />
           <input
             type="text"
             value={withdrawForm.upiId}
             onChange={e => setWithdrawForm(f => ({ ...f, upiId: e.target.value }))}
             placeholder="UPI ID (e.g. user@upi)"
-            className="flex-1 bg-white/8 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm outline-none focus:border-violet-500/60 transition placeholder-gray-600"
+            className="flex-1 theme-input rounded-xl px-4 py-2.5 text-sm outline-none transition"
           />
           <motion.button
             whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
@@ -921,23 +944,23 @@ function WalletTab({ profile, onRefresh }) {
             {withdrawing ? 'Processing...' : 'Withdraw'}
           </motion.button>
         </div>
-        <p className="text-xs text-gray-600 mt-2">Platform takes 10% fee on each sale. Withdrawals processed in 2-3 business days.</p>
+        <p className="text-xs text-gray-500 mt-2">Platform takes 10% fee on each sale. Withdrawals processed in 2-3 business days.</p>
       </div>
 
       {/* Transaction history */}
-      <div className="bg-white/4 border border-white/10 rounded-2xl p-5">
-        <h3 className="font-bold text-white text-sm mb-4">📋 Transaction History</h3>
+      <div className="theme-card rounded-2xl p-5">
+        <h3 className="font-bold text-gray-900 text-sm mb-4">📋 Transaction History</h3>
         {!wallet?.transactions?.length ? (
           <p className="text-gray-500 text-sm text-center py-8">No transactions yet</p>
         ) : (
           <div className="space-y-2 max-h-80 overflow-y-auto scrollbar-none">
             {wallet.transactions.map((tx, i) => (
-              <div key={i} className="flex items-center justify-between p-3 bg-white/4 rounded-xl">
+              <div key={i} className="flex items-center justify-between p-3 bg-white/70 border border-gray-200/70 rounded-xl">
                 <div>
-                  <p className="text-sm text-white">{tx.description}</p>
-                  <p className="text-[11px] text-gray-600">{new Date(tx.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
+                  <p className="text-sm font-medium text-gray-900">{tx.description}</p>
+                  <p className="text-[11px] text-gray-500">{new Date(tx.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
                 </div>
-                <span className={`text-sm font-bold ${tx.type === 'credit' ? 'text-emerald-400' : 'text-red-400'}`}>
+                <span className={`text-sm font-bold ${tx.type === 'credit' ? 'text-emerald-600' : 'text-red-600'}`}>
                   {tx.type === 'credit' ? '+' : '-'}₹{tx.amount}
                 </span>
               </div>

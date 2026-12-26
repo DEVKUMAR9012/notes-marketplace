@@ -50,12 +50,15 @@ const storage = new CloudinaryStorage({
   params: async (req, file) => {
     const resolvedMimeType = resolveMimeType(file);
     const ext = ALLOWED_TYPES[resolvedMimeType] || path.extname(file.originalname).replace('.', '') || 'bin';
-    // Use 'image' resource_type for images, 'raw' for everything else
-    const resourceType = resolvedMimeType?.startsWith('image/') ? 'image' : 'raw';
+    // Use 'image' resource_type for images, 'raw' for everything else.
+    // Cloudinary appends extensions automatically for images, so only keep ext on raw files.
+    const isImage = resolvedMimeType?.startsWith('image/');
+    const resourceType = isImage ? 'image' : 'raw';
+    const baseId = `up_${crypto.randomBytes(12).toString('hex')}_${Date.now()}`;
     return {
       folder: 'notes-marketplace',
       resource_type: resourceType,
-      public_id: `up_${crypto.randomBytes(12).toString('hex')}_${Date.now()}.${ext}`,
+      public_id: isImage ? baseId : `${baseId}.${ext}`,
     };
   },
 });

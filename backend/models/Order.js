@@ -40,8 +40,7 @@ const orderSchema = new mongoose.Schema({
   razorpayOrderId: {
     type: String,
     required: true,
-    index: true,
-    unique: true
+    index: true
   },
   razorpayPaymentId: {
     type: String,
@@ -61,5 +60,10 @@ const orderSchema = new mongoose.Schema({
 }, {
   timestamps: true
 });
+
+// Compound unique index: allows multi-item cart/bundle orders sharing a razorpayOrderId
+orderSchema.index({ razorpayOrderId: 1, note: 1 }, { unique: true });
+orderSchema.index({ buyer: 1, status: 1, createdAt: -1 });
+orderSchema.index({ seller: 1, status: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Order', orderSchema);

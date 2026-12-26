@@ -9,9 +9,7 @@ import {
   FiShoppingBag,
   FiSearch,
   FiBookOpen,
-  FiUser,
   FiCheckCircle,
-  FiExternalLink,
   FiArrowRight,
   FiCalendar
 } from 'react-icons/fi';

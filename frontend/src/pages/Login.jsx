@@ -4,9 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import API, { warmupServer } from '../utils/api';
 import { FiMail, FiLock, FiEye, FiEyeOff, FiKey, FiArrowLeft } from 'react-icons/fi';
-import NativeSocialLogins from '../components/NativeSocialLogins';
 import AnimatedLogo from '../components/AnimatedLogo';
-import GoogleSignInButton from '../components/GoogleSignInButton';
 
 export default function Login() {
   const [authMethod, setAuthMethod] = useState('email'); // 'email', 'phone' or 'guest'
@@ -41,22 +39,21 @@ export default function Login() {
     warmupServer();
   }, []);
 
-  // ✅ RETRY HELPER WITH EXPONENTIAL BACKOFF
-  const retryWithBackoff = async (fn, maxAttempts = 3) => {
+  // Do NOT retry 4xx client errors (prevents 12x retry loop on wrong password)
+  const retryWithBackoff = async (fn, maxAttempts = 2) => {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         setRetryAttempt(attempt + 1);
         if (attempt > 0) {
           setRetrying(true);
-          const delay = Math.min(2000 * Math.pow(2, attempt - 1), 10000);
+          const delay = Math.min(1500 * Math.pow(2, attempt - 1), 6000);
           await new Promise(resolve => setTimeout(resolve, delay));
         }
         return await fn();
       } catch (err) {
-        if (attempt === maxAttempts - 1) {
-          throw err;
-        }
-        // Continue to next attempt
+        const status = err?.status || err?.response?.status || 0;
+        if (status >= 400 && status < 500) throw err;
+        if (attempt === maxAttempts - 1) throw err;
       }
     }
   };
@@ -328,19 +325,6 @@ export default function Login() {
                     Sign up
                   </Link>
                 </p>
-
-                {/* ── Google Sign-In ─────────────────────────────────── */}
-                <div className="flex items-center gap-3 mt-6">
-                  <div className="flex-1 h-px" style={{ background: 'var(--border-strong)' }} />
-                  <span className="text-xs text-gray-400 font-medium tracking-widest uppercase">Or continue with</span>
-                  <div className="flex-1 h-px" style={{ background: 'var(--border-strong)' }} />
-                </div>
-                <div className="mt-3">
-                  <GoogleSignInButton label="Continue with Google" redirectTo="/" />
-                </div>
-
-                {/* Keep the invisible One-Tap overlay for auto-prompt */}
-                <NativeSocialLogins />
 
               </motion.div>
             ) : step === 'forgot' ? (

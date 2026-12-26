@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { FiSend, FiMessageSquare, FiCopy } from 'react-icons/fi';
 import ReactMarkdown from 'react-markdown';
 import { useFetchStream } from '../../hooks/useFetchStream';
+import { API_BASE_URL } from '../../utils/api';
 
 const AskAI = () => {
   const [messages, setMessages] = useState([]);
@@ -35,7 +36,7 @@ const AskAI = () => {
     const aiMsgPlaceholder = { role: 'assistant', text: '' };
     setMessages(prev => [...prev, aiMsgPlaceholder]);
 
-    const apiUrl = `${process.env.REACT_APP_API_URL || 'http://localhost:5000'}/api/ai/doubt`;
+    const apiUrl = `${API_BASE_URL}/api/ai/doubt`;
 
     await stream(
       apiUrl,

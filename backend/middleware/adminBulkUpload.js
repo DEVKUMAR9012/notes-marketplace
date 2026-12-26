@@ -48,7 +48,7 @@ const adminBulkUpload = multer({
       console.error(`❌ Rejected file: ${file.originalname} (mimetype: ${file.mimetype})`);
       return cb(new Error('Admin Bulk Upload only supports PDF files for integrity.'), false);
     }
-    console.log(`✅ Accepted file: ${file.originalname} (${(file.size / 1024 / 1024).toFixed(2)}MB)`);
+    console.log(`✅ Accepted file: ${file.originalname} (${file.mimetype})`);
     cb(null, true);
   }
 });

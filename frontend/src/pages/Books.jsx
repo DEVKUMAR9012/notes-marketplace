@@ -9,6 +9,8 @@ import {
 import API from '../utils/api';
 import { downloadPdf, buildPdfUrl } from '../utils/downloadPdf';
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
+import { showToast } from '../components/Toast';
 import PDFThumbnail from '../components/PDFThumbnail';
 import PaymentButton from '../components/PaymentButton';
 
@@ -56,181 +58,6 @@ const SkeletonCard = () => (
     </div>
   </div>
 );
-
-// ─── PREVIEW MODAL ────────────────────────────────────────────────────────────
-const PreviewModal = ({ note, onClose, onBuy }) => {
-  const [purchaseStatus, setPurchaseStatus] = useState(null); // null=checking, true/false
-  const [pages, setPages]         = useState([]);
-  const [pagesLoading, setPagesLoading] = useState(true);
-  const cancelRef = useRef(false);
-
-  const isPaid     = note.price > 0;
-  const canViewFull = !isPaid || purchaseStatus === true;
-
-  // Keyboard / scroll lock
-  useEffect(() => {
-    const h = (e) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', h);
-    document.body.style.overflow = 'hidden';
-    return () => { document.removeEventListener('keydown', h); document.body.style.overflow = ''; };
-  }, [onClose]);
-
-  useEffect(() => {
-    if (!isPaid) { setPurchaseStatus(null); return; }
-    const token = localStorage.getItem('token');
-    if (!token) { setPurchaseStatus(false); return; }
-    fetch(`${API.defaults.baseURL}/notes/${note._id}/check-purchase`, {
-      headers: { Authorization: `Bearer ${token}` }
-    })
-      .then(r => r.json())
-      .then(data => setPurchaseStatus(data.purchased === true))
-      .catch(() => setPurchaseStatus(false)); 
-  }, [note._id, isPaid]);
-
-  useEffect(() => {
-    if (isPaid && purchaseStatus === null) return; 
-    if (canViewFull) { setPagesLoading(false); return; }
-
-    cancelRef.current = false;
-    setPagesLoading(true);
-    setPages([]);
-
-    (async () => {
-      try {
-        const pdfjsLib = await import('pdfjs-dist');
-        pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
-        if (cancelRef.current) return;
-
-        const fullUrl = note.pdfUrl?.startsWith('http')
-          ? note.pdfUrl : `${process.env.REACT_APP_API_URL ? process.env.REACT_APP_API_URL.replace(/\/api$/, '') : 'http://localhost:5000'}${note.pdfUrl}`;
-
-        const pdf  = await pdfjsLib.getDocument({
-          url: fullUrl,
-          verbosity: 0,
-          useSystemFonts: true,
-          cMapUrl: `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version}/cmaps/`,
-          cMapPacked: true,
-        }).promise;
-        const numP = Math.min(3, pdf.numPages);
-        const rendered = [];
-
-        for (let i = 1; i <= numP; i++) {
-          if (cancelRef.current) break;
-          const page     = await pdf.getPage(i);
-          const viewport = page.getViewport({ scale: 1.5 });
-          const canvas   = document.createElement('canvas');
-          canvas.width   = viewport.width;
-          canvas.height  = viewport.height;
-          const ctx      = canvas.getContext('2d');
-          ctx.fillStyle  = '#fff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          await page.render({ canvasContext: ctx, viewport }).promise;
-          rendered.push(canvas.toDataURL('image/jpeg', 0.9));
-          page.cleanup();
-        }
-        if (!cancelRef.current) { setPages(rendered); pdf.destroy(); }
-      } catch (e) {
-        if (e?.name !== 'RenderingCancelledException') console.warn('Preview:', e.message);
-      } finally {
-        if (!cancelRef.current) setPagesLoading(false);
-      }
-    })();
-
-    return () => { cancelRef.current = true; };
-  }, [canViewFull, purchaseStatus, note.pdfUrl, isPaid]);
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      onClick={onClose}
-      className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
-    >
-      <motion.div
-        initial={{ scale: 0.85, opacity: 0, y: 30 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.85, opacity: 0, y: 30 }}
-        transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-        onClick={e => e.stopPropagation()}
-        className="relative w-full max-w-4xl bg-gray-950 border border-white/15 rounded-2xl overflow-hidden shadow-2xl"
-        style={{ height: 'clamp(70vh, 85vh, 90vh)' }}
-      >
-        <div className="flex items-center justify-between px-5 py-3 border-b border-white/10 bg-gray-900/80">
-          <div>
-            <p className="text-white font-semibold text-sm truncate max-w-xs">{note.title}</p>
-            <p className="text-gray-500 text-xs">
-              {note.subject}{note.semester ? ` • Sem ${note.semester}` : ''}
-              {isPaid && !canViewFull && <span className="ml-2 text-amber-400 font-medium">🔒 Preview — first 3 pages</span>}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {canViewFull && (
-              <button
-                onClick={() => downloadPdf(buildPdfUrl(note.pdfUrl), note.title)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 hover:bg-violet-700 rounded-lg text-xs text-white font-medium transition">
-                <FiDownload /> {isPaid ? 'Download' : 'Open Full'}
-              </button>
-            )}
-            <button onClick={onClose}
-              className="p-1.5 hover:bg-white/10 rounded-lg transition text-gray-400 hover:text-white">
-              <FiX className="text-lg" />
-            </button>
-          </div>
-        </div>
-
-        {isPaid && purchaseStatus === null ? (
-          <div className="w-full flex items-center justify-center" style={{ height: 'calc(100% - 57px)' }}>
-            <div className="w-8 h-8 border-2 border-coral-500/30 border-t-coral-500 rounded-full animate-spin" />
-          </div>
-
-        ) : canViewFull ? (
-          <iframe
-            src={note.pdfUrl?.startsWith('http') ? `${note.pdfUrl}#toolbar=0&navpanes=0` : `${process.env.REACT_APP_API_URL ? process.env.REACT_APP_API_URL.replace('/api', '') : 'http://localhost:5000'}${note.pdfUrl}#toolbar=0&navpanes=0`}
-            className="w-full bg-white"
-            style={{ height: 'calc(100% - 57px)' }}
-            title={note.title}
-          />
-
-        ) : (
-          <div className="overflow-y-auto bg-gray-50 relative" style={{ height: 'calc(100% - 57px)' }}>
-            {pagesLoading ? (
-              <div className="flex flex-col items-center justify-center h-64 gap-3">
-                <div className="w-8 h-8 border-2 border-coral-500/30 border-t-coral-500 rounded-full animate-spin" />
-                <p className="text-gray-500 text-sm">Loading preview...</p>
-              </div>
-            ) : (
-              <>
-                {pages.map((src, i) => (
-                  <div key={i} className="relative">
-                    <img src={src} alt={`Page ${i + 1}`} className="w-full block" />
-                    {i === pages.length - 1 && (
-                      <div className="absolute inset-0 pointer-events-none"
-                        style={{ background: 'linear-gradient(to bottom, transparent 20%, rgba(7,7,15,0.85) 65%, rgba(7,7,15,1) 100%)' }}
-                      />
-                    )}
-                  </div>
-                ))}
-
-                <div className="sticky bottom-0 w-full bg-gray-950/95 backdrop-blur-lg border-t border-white/10 p-5 text-center">
-                  <div className="text-3xl mb-2">🔒</div>
-                  <p className="text-white font-bold text-base mb-1">Preview ends here</p>
-                  <p className="text-gray-400 text-xs mb-4">Purchase to unlock all pages and download</p>
-                  <motion.button
-                    whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
-                    onClick={() => { onClose(); onBuy(note); }}
-                    className="px-7 py-2.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 rounded-xl text-white font-bold text-sm shadow-lg shadow-violet-500/30 transition-all"
-                  >
-                    Buy ₹{note.price} — Unlock Full Access
-                  </motion.button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </motion.div>
-    </motion.div>
-  );
-};
-
 
 // ─── TILT CARD WRAPPER ────────────────────────────────────────────────────────
 const TiltCard = ({ children, className }) => {
@@ -282,104 +109,104 @@ const NoteCard = forwardRef(({ note, onPreview, onBuy, onAddToCart, gradient, is
   return (
     <div ref={ref} className="h-full">
       <TiltCard className="group relative h-full">
-      <div className="absolute -inset-0.5 bg-gradient-to-r from-pink-500 via-coral-400 to-amber-400 rounded-2xl blur opacity-0 group-hover:opacity-40 transition-all duration-500 pointer-events-none" />
-      <motion.div
-        className="relative theme-card rounded-2xl overflow-hidden transition-all duration-300 flex flex-col h-full group-hover:shadow-raised"
-        onHoverStart={() => setHovered(true)}
-        onHoverEnd={() => setHovered(false)}
-      >
-        <div className="relative h-36 sm:h-52 flex-shrink-0 overflow-hidden">
-          <div className={`absolute inset-0 bg-gradient-to-br ${gradient}`} />
-          <div className="absolute inset-0"><PDFThumbnail pdfUrl={note.pdfUrl} title={note.title} note={note} /></div>
+        <div className="absolute -inset-0.5 bg-gradient-to-r from-pink-500 via-coral-400 to-amber-400 rounded-2xl blur opacity-0 group-hover:opacity-40 transition-all duration-500 pointer-events-none" />
+        <motion.div
+          className="relative theme-card rounded-2xl overflow-hidden transition-all duration-300 flex flex-col h-full group-hover:shadow-raised"
+          onHoverStart={() => setHovered(true)}
+          onHoverEnd={() => setHovered(false)}
+        >
+          <div className="relative h-36 sm:h-52 flex-shrink-0 overflow-hidden">
+            <div className={`absolute inset-0 bg-gradient-to-br ${gradient}`} />
+            <div className="absolute inset-0"><PDFThumbnail pdfUrl={note.pdfUrl} title={note.title} note={note} /></div>
 
-          <AnimatePresence>
-            {hovered && (
-              <motion.div
-                initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                transition={{ duration: 0.18 }}
-                className="absolute inset-0 bg-black/70 backdrop-blur-sm z-10 flex items-center justify-center gap-3"
-              >
-                {[
-                  { icon: FiEye, label: 'Preview', cls: 'bg-white/15 hover:bg-white/25 border-white/20', fn: (e) => { e.stopPropagation(); onPreview(note); } },
-                  { icon: FiShoppingCart, label: 'Cart', cls: 'bg-indigo-600/80 hover:bg-indigo-700 border-indigo-500/50', fn: (e) => { e.stopPropagation(); onAddToCart(note); } },
-                  { icon: FiZap, label: note.price === 0 ? 'Get Free' : `₹${note.price}`, cls: 'bg-violet-600/80 hover:bg-violet-600 border-violet-500/50', fn: (e) => { e.stopPropagation(); onBuy(note); } },
-                  { icon: FiHeart, label: isWishlisted ? 'Saved' : 'Save', cls: isWishlisted ? 'bg-pink-600/80 hover:bg-pink-700 border-pink-500/50' : 'bg-white/10 hover:bg-pink-600/60 border-white/15', fn: handleWish },
-                ].map(({ icon: Icon, label, cls, fn }, i) => (
-                  <motion.button
-                    key={label}
-                    initial={{ opacity: 0, y: 18, scale: 0.8 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 10, scale: 0.85 }}
-                    transition={{ delay: i * 0.06, type: 'spring', stiffness: 380, damping: 22 }}
-                    whileHover={{ scale: 1.12, y: -3 }}
-                    whileTap={{ scale: 0.92 }}
-                    onClick={fn}
-                    className={`flex flex-col items-center justify-center gap-1.5 px-3 sm:px-4 py-3 sm:py-2.5 min-h-[44px] sm:min-h-auto rounded-xl border backdrop-blur text-white text-[10px] sm:text-[11px] font-bold transition-all ${cls}`}
-                  >
-                    <Icon className="text-base" />{label}
-                  </motion.button>
-                ))}
-              </motion.div>
+            <AnimatePresence>
+              {hovered && (
+                <motion.div
+                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                  transition={{ duration: 0.18 }}
+                  className="absolute inset-0 bg-black/70 backdrop-blur-sm z-10 flex items-center justify-center gap-3"
+                >
+                  {[
+                    { icon: FiEye, label: 'Preview', cls: 'bg-white/15 hover:bg-white/25 border-white/20', fn: (e) => { e.stopPropagation(); onPreview(note); } },
+                    { icon: FiShoppingCart, label: 'Cart', cls: 'bg-indigo-600/80 hover:bg-indigo-700 border-indigo-500/50', fn: (e) => { e.stopPropagation(); onAddToCart(note); } },
+                    { icon: FiZap, label: note.price === 0 ? 'Get Free' : `₹${note.price}`, cls: 'bg-violet-600/80 hover:bg-violet-600 border-violet-500/50', fn: (e) => { e.stopPropagation(); onBuy(note); } },
+                    { icon: FiHeart, label: isWishlisted ? 'Saved' : 'Save', cls: isWishlisted ? 'bg-pink-600/80 hover:bg-pink-700 border-pink-500/50' : 'bg-white/10 hover:bg-pink-600/60 border-white/15', fn: handleWish },
+                  ].map(({ icon: Icon, label, cls, fn }, i) => (
+                    <motion.button
+                      key={label}
+                      initial={{ opacity: 0, y: 18, scale: 0.8 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 10, scale: 0.85 }}
+                      transition={{ delay: i * 0.06, type: 'spring', stiffness: 380, damping: 22 }}
+                      whileHover={{ scale: 1.12, y: -3 }}
+                      whileTap={{ scale: 0.92 }}
+                      onClick={fn}
+                      className={`flex flex-col items-center justify-center gap-1.5 px-3 sm:px-4 py-3 sm:py-2.5 min-h-[44px] sm:min-h-auto rounded-xl border backdrop-blur text-white text-[10px] sm:text-[11px] font-bold transition-all ${cls}`}
+                    >
+                      <Icon className="text-base" />{label}
+                    </motion.button>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <div className={`absolute top-3 right-3 z-20 px-2.5 py-1 rounded-lg text-xs font-bold backdrop-blur shadow-lg ${note.price === 0 ? 'bg-emerald-500/90' : 'bg-amber-500/90'} text-white`}>
+              {note.price === 0 ? '🎓 FREE' : `₹${note.price}`}
+            </div>
+
+            <motion.button
+              animate={wishAnim ? { scale: [1, 1.6, 1] } : { scale: 1 }}
+              transition={{ duration: 0.4 }}
+              onClick={handleWish}
+              className="absolute top-3 left-3 z-20 p-1.5 rounded-lg bg-black/40 backdrop-blur hover:bg-black/60 transition"
+            >
+              <FiHeart className={`text-sm transition-colors duration-200 ${isWishlisted ? 'text-pink-500 fill-pink-500' : 'text-white/60'}`} />
+            </motion.button>
+
+            <div className="absolute bottom-3 left-3 z-20 flex gap-1.5 flex-wrap">
+              {isTrending && <span className="px-2 py-0.5 rounded-md bg-orange-500/85 text-white text-[10px] font-bold">🔥 Trending</span>}
+              {isTopRated && <span className="px-2 py-0.5 rounded-md bg-yellow-500/85 text-white text-[10px] font-bold">🏆 Top Rated</span>}
+            </div>
+            {(note.downloads || 0) > 0 && (
+              <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/55 text-white text-[10px]">
+                <FiDownload className="text-[9px]" />{note.downloads}
+              </div>
             )}
-          </AnimatePresence>
-
-          <div className={`absolute top-3 right-3 z-20 px-2.5 py-1 rounded-lg text-xs font-bold backdrop-blur shadow-lg ${note.price === 0 ? 'bg-emerald-500/90' : 'bg-amber-500/90'} text-white`}>
-            {note.price === 0 ? '🎓 FREE' : `₹${note.price}`}
           </div>
 
-          <motion.button
-            animate={wishAnim ? { scale: [1, 1.6, 1] } : { scale: 1 }}
-            transition={{ duration: 0.4 }}
-            onClick={handleWish}
-            className="absolute top-3 left-3 z-20 p-1.5 rounded-lg bg-black/40 backdrop-blur hover:bg-black/60 transition"
-          >
-            <FiHeart className={`text-sm transition-colors duration-200 ${isWishlisted ? 'text-pink-500 fill-pink-500' : 'text-white/60'}`} />
-          </motion.button>
-
-          <div className="absolute bottom-3 left-3 z-20 flex gap-1.5 flex-wrap">
-            {isTrending && <span className="px-2 py-0.5 rounded-md bg-orange-500/85 text-white text-[10px] font-bold">🔥 Trending</span>}
-            {isTopRated && <span className="px-2 py-0.5 rounded-md bg-yellow-500/85 text-white text-[10px] font-bold">🏆 Top Rated</span>}
-          </div>
-          {(note.downloads || 0) > 0 && (
-            <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/55 text-white text-[10px]">
-              <FiDownload className="text-[9px]" />{note.downloads}
+          <div className="p-4 flex flex-col flex-1">
+            <h3 className="font-bold text-sm text-gray-900 mb-2 line-clamp-2 leading-snug group-hover:text-coral-500 transition-colors duration-300">
+              {note.title}
+            </h3>
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              <span className="text-[11px] bg-pink-100 text-pink-500 border border-pink-200 px-2 py-0.5 rounded-full">📚 {note.subject || 'General'}</span>
             </div>
-          )}
-        </div>
-
-        <div className="p-4 flex flex-col flex-1">
-          <h3 className="font-bold text-sm text-gray-900 mb-2 line-clamp-2 leading-snug group-hover:text-coral-500 transition-colors duration-300">
-            {note.title}
-          </h3>
-          <div className="flex flex-wrap gap-1.5 mb-3">
-            <span className="text-[11px] bg-pink-100 text-pink-500 border border-pink-200 px-2 py-0.5 rounded-full">📚 {note.subject || 'General'}</span>
-          </div>
-          <div className="space-y-1 mb-3 flex-1">
-            <div className="flex items-center gap-1.5 text-[11px] text-gray-500">
-              <FiUser className="text-[10px] flex-shrink-0" />
-              <span className="truncate">{note.sellerName || 'Anonymous'}</span>
-              {note.verified && <span className="ml-auto text-[10px] bg-blue-100 text-blue-600 px-1 rounded border border-blue-200 flex-shrink-0">✓</span>}
+            <div className="space-y-1 mb-3 flex-1">
+              <div className="flex items-center gap-1.5 text-[11px] text-gray-500">
+                <FiUser className="text-[10px] flex-shrink-0" />
+                <span className="truncate">{note.sellerName || 'Anonymous'}</span>
+                {note.verified && <span className="ml-auto text-[10px] bg-blue-100 text-blue-600 px-1 rounded border border-blue-200 flex-shrink-0">✓</span>}
+              </div>
+            </div>
+            <div className="flex items-center gap-0.5 mb-4">
+              {[1, 2, 3, 4, 5].map(s => <FiStar key={s} className={`text-[10px] ${s <= stars ? 'text-amber-400 fill-amber-400' : 'text-gray-300'}`} />)}
+              <span className="text-[10px] text-gray-400 ml-1">({note.reviews || 0})</span>
+            </div>
+            <div className="flex gap-2 sm:gap-3">
+              <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
+                onClick={() => onPreview(note)}
+                className="flex-1 border text-gray-700 py-2.5 sm:py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all min-h-[44px] sm:min-h-auto hover:text-gray-900" style={{ background: 'rgba(0,0,0,0.04)', borderColor: 'var(--border)' }}>
+                <FiEye /> Preview
+              </motion.button>
+              <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
+                onClick={() => onBuy(note)}
+                className={`flex-1 py-2.5 sm:py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-md text-white min-h-[44px] sm:min-h-auto btn-accent`}>
+                <FiDownload /> {note.price === 0 ? 'Free' : 'Buy'}
+              </motion.button>
             </div>
           </div>
-          <div className="flex items-center gap-0.5 mb-4">
-            {[1,2,3,4,5].map(s => <FiStar key={s} className={`text-[10px] ${s <= stars ? 'text-amber-400 fill-amber-400' : 'text-gray-300'}`} />)}
-            <span className="text-[10px] text-gray-400 ml-1">({note.reviews || 0})</span>
-          </div>
-          <div className="flex gap-2 sm:gap-3">
-            <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
-              onClick={() => onPreview(note)}
-              className="flex-1 border text-gray-700 py-2.5 sm:py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all min-h-[44px] sm:min-h-auto hover:text-gray-900" style={{ background: 'rgba(0,0,0,0.04)', borderColor: 'var(--border)' }}>
-              <FiEye /> Preview
-            </motion.button>
-            <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
-              onClick={() => onBuy(note)}
-              className={`flex-1 py-2.5 sm:py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-md text-white min-h-[44px] sm:min-h-auto btn-accent`}>
-              <FiDownload /> {note.price === 0 ? 'Free' : 'Buy'}
-            </motion.button>
-          </div>
-        </div>
-        <div className="h-px bg-gradient-to-r from-violet-500 via-fuchsia-500 to-pink-500 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-      </motion.div>
+          <div className="h-px bg-gradient-to-r from-violet-500 via-fuchsia-500 to-pink-500 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+        </motion.div>
       </TiltCard>
     </div>
   );
@@ -390,21 +217,21 @@ const Section = ({ notes, onPreview, onBuy, onAddToCart, wishlist, onToggleWishl
   notes.length === 0
     ? null
     : <motion.div layout className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
-        <AnimatePresence mode="popLayout">
-          {notes.map(note => (
-            <NoteCard key={note._id} note={note} onPreview={onPreview} onBuy={onBuy} onAddToCart={onAddToCart}
-              gradient={gradients(note._id)} isWishlisted={wishlist.includes(note._id)} onToggleWishlist={onToggleWishlist} />
-          ))}
-        </AnimatePresence>
-      </motion.div>
+      <AnimatePresence mode="popLayout">
+        {notes.map(note => (
+          <NoteCard key={note._id} note={note} onPreview={onPreview} onBuy={onBuy} onAddToCart={onAddToCart}
+            gradient={gradients(note._id)} isWishlisted={wishlist.includes(note._id)} onToggleWishlist={onToggleWishlist} />
+        ))}
+      </AnimatePresence>
+    </motion.div>
 );
 
 // ─── CONSTANTS ────────────────────────────────────────────────────────────────
 const GRADIENTS = [
-  'from-rose-500/50 to-orange-500/50','from-blue-500/50 to-cyan-500/50',
-  'from-purple-500/50 to-pink-500/50','from-green-500/50 to-emerald-500/50',
-  'from-indigo-500/50 to-violet-500/50','from-yellow-500/50 to-amber-500/50',
-  'from-teal-500/50 to-blue-500/50','from-red-500/50 to-rose-500/50',
+  'from-rose-500/50 to-orange-500/50', 'from-blue-500/50 to-cyan-500/50',
+  'from-purple-500/50 to-pink-500/50', 'from-green-500/50 to-emerald-500/50',
+  'from-indigo-500/50 to-violet-500/50', 'from-yellow-500/50 to-amber-500/50',
+  'from-teal-500/50 to-blue-500/50', 'from-red-500/50 to-rose-500/50',
 ];
 
 // ─── BOOKS PAGE ──────────────────────────────────────────────────────────────────
@@ -416,10 +243,10 @@ export default function Books() {
   const [searchInput, setSearchInput] = useState('');
   const [filters] = useState({ subject: '', semester: '', priceType: '', minRating: '' });
   const [activeTab, setActiveTab] = useState('all');
-  const [previewNote, setPreviewNote] = useState(null);
   const [buyNote, setBuyNote] = useState(null);
   const { wishlist, toggle: toggleWishlist } = useWishlist();
   const { user } = useAuth();
+  const { toggleCartItem } = useCart();
   const navigate = useNavigate();
   const debouncedSearch = useDebounce(searchInput, 400);
   const searchRef = useRef(null);
@@ -430,17 +257,9 @@ export default function Books() {
     const params = new URLSearchParams(window.location.search);
     const paramNoteId = params.get('noteId') || params.get('id');
     if (paramNoteId) {
-      API.get(`/notes/${paramNoteId}`)
-        .then(res => {
-          if (res.data?.data) {
-            setPreviewNote(res.data.data);
-          }
-        })
-        .catch(err => {
-          console.error("Failed to auto-load note:", err);
-        });
+      navigate(`/note/${encodeURIComponent(paramNoteId)}/preview`, { replace: true });
     }
-  }, []);
+  }, [navigate]);
 
   const buildParams = useCallback((page = 1) => {
     const params = { page, limit: 12, itemType: 'book' };
@@ -500,11 +319,11 @@ export default function Books() {
 
   const handleAddToCart = async (note) => {
     try {
-      if (!user) return alert("Please login first to use cart.");
-      await API.post('/profile/cart/toggle', { noteId: note._id });
-      alert(`Added ${note.title} to Cart!`);
+      if (!user) return showToast('Please login first to use cart.', 'error');
+      const msg = await toggleCartItem(note._id);
+      showToast(msg || `Updated ${note.title} in cart`, 'success');
     } catch (e) {
-      alert("Failed to add to cart");
+      showToast(e.message || 'Failed to update cart', 'error');
     }
   };
 
@@ -576,7 +395,7 @@ export default function Books() {
               )}
             </div>
           </div>
-          
+
           {!loading && (
             <p className="text-xs text-gray-500">
               Showing {notes.length} of {pagination.total} books

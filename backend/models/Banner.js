@@ -23,4 +23,7 @@ const bannerSchema = new mongoose.Schema({
   timestamps: true
 });
 
+bannerSchema.index({ isActive: 1, targetGroup: 1, createdAt: -1 });
+bannerSchema.index({ isActive: 1, specificUsers: 1 });
+
 module.exports = mongoose.model('Banner', bannerSchema);

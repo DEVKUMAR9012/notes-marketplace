@@ -90,8 +90,8 @@ const ContentModerationTab = () => {
                 <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                   <button onClick={() => setPreview(note)} title="Preview"
                     className="p-2 rounded-xl hover:bg-white/10 text-gray-400 hover:text-white transition"><FiEye size={15} /></button>
-                  {note.fileUrl && (
-                    <a href={note.fileUrl} target="_blank" rel="noreferrer"
+                  {note.pdfUrl && (
+                    <a href={note.pdfUrl} target="_blank" rel="noreferrer"
                       className="p-2 rounded-xl hover:bg-white/10 text-gray-400 hover:text-white transition"><FiExternalLink size={15} /></a>
                   )}
                   <button onClick={() => moderate(note._id, 'approve')}
@@ -129,7 +129,7 @@ const ContentModerationTab = () => {
               <Btn variant="success" icon={FiCheck} onClick={() => { moderate(preview._id, 'approve'); setPreview(null); }}>Approve</Btn>
               <Btn variant="warning" icon={FiXCircle} onClick={() => { moderate(preview._id, 'reject'); setPreview(null); }}>Reject</Btn>
               <Btn variant="danger" icon={FiTrash2} onClick={() => { setConfirmDelete({ id: preview._id, name: preview.title }); setPreview(null); }}>Delete</Btn>
-              {preview.fileUrl && <a href={preview.fileUrl} target="_blank" rel="noreferrer"><Btn icon={FiExternalLink}>Open File</Btn></a>}
+              {preview.pdfUrl && <a href={preview.pdfUrl} target="_blank" rel="noreferrer"><Btn icon={FiExternalLink}>Open File</Btn></a>}
             </div>
           </div>
         )}

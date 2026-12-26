@@ -43,6 +43,10 @@ const noteSchema = new mongoose.Schema({
     type: String,
     index: true // indexed for fast duplicate lookups
   },
+  fileSize: {
+    type: Number,
+    default: 0
+  },
   uploadedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -106,5 +110,10 @@ const noteSchema = new mongoose.Schema({
 
 // Add compound text index for ultra-fast full-text searches across key fields
 noteSchema.index({ title: 'text', subject: 'text', category: 'text' });
+// Compound indexes for O(log N) marketplace listing, sorting, and owner lookups
+noteSchema.index({ status: 1, itemType: 1, createdAt: -1 });
+noteSchema.index({ status: 1, downloads: -1 });
+noteSchema.index({ status: 1, rating: -1 });
+noteSchema.index({ uploadedBy: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Note', noteSchema);

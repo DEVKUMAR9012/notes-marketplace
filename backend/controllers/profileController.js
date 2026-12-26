@@ -1,48 +1,50 @@
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const Note = require('../models/Note');
+const Report = require('../models/Report');
 const sendEmail = require('../utils/sendEmail');
 const templates = require('../utils/emailTemplates');
+const { isValidObjectId } = require('../utils/validators');
+const { invalidateUser } = require('../utils/fastCache');
+
+const ALLOWED_SOCIAL_KEYS = ['whatsapp', 'telegram', 'email', 'instagram', 'github', 'linkedin'];
 
 // ── Get My Profile ─────────────────────────────────────────────────────────────
 exports.getProfile = async (req, res) => {
   try {
-    const user = await User.findById(req.user._id)
-      .select('-password')
-      .populate('purchasedNotes', 'title subject price pdfUrl createdAt')
-      .populate('cart', 'title subject price pdfUrl uploadedBy')
-      .populate('wishlist', 'title subject price pdfUrl');
-
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
-    }
-
-    // ✅ FIXED: Use uploadedBy instead of seller
-    const uploadedNotes = await Note.find({ uploadedBy: req.user._id })
-      .select('title subject price downloads totalEarnings rating totalReviews createdAt pdfUrl');
-
-    // Earnings per month (last 6 months)
+    const userObjId = new mongoose.Types.ObjectId(req.user._id);
     const sixMonthsAgo = new Date();
     sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
 
-    // ✅ FIXED: Use uploadedBy instead of seller in aggregation
-    const earningsChart = await Note.aggregate([
-      { $match: { uploadedBy: user._id, createdAt: { $gte: sixMonthsAgo } } },
-      {
-        $group: {
-          _id: { month: { $month: '$createdAt' }, year: { $year: '$createdAt' } },
-          earnings: { $sum: '$totalEarnings' },
-          sales: { $sum: '$downloads' },
+    // Run all 3 queries in parallel (1 Atlas RTT instead of 2 sequential RTTs) with .lean()
+    const [user, uploadedNotes, earningsChart] = await Promise.all([
+      User.findById(req.user._id)
+        .select('-password -otpCode -otpExpire')
+        .populate('purchasedNotes', 'title subject price pdfUrl createdAt')
+        .populate('cart', 'title subject price pdfUrl uploadedBy')
+        .populate('wishlist', 'title subject price pdfUrl')
+        .lean(),
+      Note.find({ uploadedBy: req.user._id })
+        .select('title subject price downloads totalEarnings rating reviews createdAt pdfUrl')
+        .lean(),
+      Note.aggregate([
+        { $match: { uploadedBy: userObjId, createdAt: { $gte: sixMonthsAgo } } },
+        {
+          $group: {
+            _id: { month: { $month: '$createdAt' }, year: { $year: '$createdAt' } },
+            earnings: { $sum: '$totalEarnings' },
+            sales: { $sum: '$downloads' },
+          },
         },
-      },
-      { $sort: { '_id.year': 1, '_id.month': 1 } },
+        { $sort: { '_id.year': 1, '_id.month': 1 } },
+      ]),
     ]);
 
-    const monthNames = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
-    ];
-    
-    const chartData = earningsChart.map(e => ({
+    if (!user) return res.status(404).json({ message: 'User not found' });
+
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const chartData = earningsChart.map((e) => ({
+      name: monthNames[e._id.month - 1],
       month: monthNames[e._id.month - 1],
       earnings: e.earnings,
       sales: e.sales,
@@ -50,45 +52,43 @@ exports.getProfile = async (req, res) => {
 
     res.json({
       user: {
-        ...user.toObject(),
+        ...user,
         uploadedNotes,
         chartData,
       },
     });
   } catch (err) {
-    console.error('Get profile error:', err);
+    console.error('Get profile error:', err.message);
     res.status(500).json({ message: 'Server error' });
   }
 };
 
-// ── Get Public Profile ────────────────────────────────────────────────────────
+// ── Get Public Profile (strict allow-list — never leaks email/IP/location/UPI) ─
 exports.getPublicProfile = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id)
-      .select('-password -cart -wishlist -transactions -walletBalance -otpCode -otpExpire -resetPasswordToken -resetPasswordExpire -blockedUsers -phoneNumber');
-
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid user ID' });
     }
 
-    const uploadedNotes = await Note.find({ uploadedBy: req.params.id, status: 'approved' })
-      .select('title subject course branch category price downloads totalEarnings rating totalReviews createdAt pdfUrl previewImage');
+    const [user, uploadedNotes] = await Promise.all([
+      User.findById(req.params.id)
+        .select('name avatar profileImage headerImage college bio expertise stream socialLinks role sellerStatus sellerProfile.course sellerProfile.branch sellerProfile.year stars followers following totalSales createdAt isVerified isOnline')
+        .lean(),
+      Note.find({ uploadedBy: req.params.id, status: 'approved' })
+        .select('title subject course branch category price downloads totalEarnings rating reviews createdAt pdfUrl previewImage')
+        .lean(),
+    ]);
 
-    const userObj = user.toObject();
-    // Guarantee private payout details and phone are stripped
-    if (userObj.sellerProfile) {
-      delete userObj.sellerProfile.upiId;
-    }
-    delete userObj.phoneNumber;
+    if (!user) return res.status(404).json({ message: 'User not found' });
 
     res.json({
       user: {
-        ...userObj,
+        ...user,
         uploadedNotes,
       },
     });
   } catch (err) {
-    console.error('Get public profile error:', err);
+    console.error('Get public profile error:', err.message);
     res.status(500).json({ message: 'Server error' });
   }
 };
@@ -99,46 +99,56 @@ exports.updateProfile = async (req, res) => {
     const { name, college, bio, phoneNumber, socialLinks, expertise, stream, headerImage } = req.body;
     const updateData = {};
 
-    // Validate input
-    if (name) {
-      if (name.length < 2 || name.length > 50) {
+    if (name !== undefined) {
+      const cleanName = String(name).trim();
+      if (cleanName.length < 2 || cleanName.length > 50) {
         return res.status(400).json({ message: 'Name must be 2-50 characters' });
       }
-      updateData.name = name;
+      updateData.name = cleanName;
     }
-    
-    if (college !== undefined) updateData.college = college;
-    if (bio !== undefined) updateData.bio = bio;
-    if (phoneNumber !== undefined) updateData.phoneNumber = phoneNumber;
-    if (expertise !== undefined) updateData.expertise = expertise;
-    if (stream !== undefined) updateData.stream = stream;
-    if (headerImage !== undefined) updateData.headerImage = headerImage;
+
+    if (college !== undefined) updateData.college = String(college).trim();
+    if (bio !== undefined) updateData.bio = String(bio).trim();
+    if (phoneNumber !== undefined) updateData.phoneNumber = String(phoneNumber).trim();
+    if (expertise !== undefined) updateData.expertise = String(expertise).trim();
+    if (stream !== undefined) updateData.stream = String(stream).trim();
+    if (headerImage !== undefined) {
+      const h = String(headerImage).trim();
+      if (!h || /^https?:\/\//i.test(h)) {
+        updateData.headerImage = h;
+      }
+    }
     if (socialLinks !== undefined) {
       try {
-        updateData.socialLinks = typeof socialLinks === 'string' ? JSON.parse(socialLinks) : socialLinks;
+        const parsed = typeof socialLinks === 'string' ? JSON.parse(socialLinks) : socialLinks;
+        if (parsed && typeof parsed === 'object') {
+          const cleanLinks = {};
+          for (const key of ALLOWED_SOCIAL_KEYS) {
+            if (typeof parsed[key] === 'string') cleanLinks[key] = parsed[key].trim();
+          }
+          updateData.socialLinks = cleanLinks;
+        }
       } catch (e) {
-        console.error('Error parsing socialLinks:', e);
+        console.error('Error parsing socialLinks:', e.message);
       }
     }
 
-    // Profile image upload → Cloudinary URL is set by middleware
     if (req.cloudinaryUrl) {
-      updateData.profileImage = req.cloudinaryUrl; // ✅ Permanent Cloudinary URL
+      updateData.profileImage = req.cloudinaryUrl;
     }
 
     const updatedUser = await User.findByIdAndUpdate(
       req.user._id,
       updateData,
-      { new: true }
+      { new: true, runValidators: true }
     ).select('-password');
 
-    if (!updatedUser) {
-      return res.status(404).json({ message: 'User not found' });
-    }
+    if (!updatedUser) return res.status(404).json({ message: 'User not found' });
 
+    invalidateUser(req.user._id);
     res.json({ user: updatedUser });
   } catch (err) {
-    console.error('Update profile error:', err);
+    console.error('Update profile error:', err.message);
     res.status(500).json({ message: 'Update failed' });
   }
 };
@@ -146,14 +156,12 @@ exports.updateProfile = async (req, res) => {
 // ── Get Wallet ─────────────────────────────────────────────────────────────────
 exports.getWallet = async (req, res) => {
   try {
-    const user = await User.findById(req.user._id)  // ✅ FIXED: Use _id
-      .select('walletBalance transactions totalEarnings totalSales');
-    
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
-    }
+    const user = await User.findById(req.user._id)
+      .select('walletBalance transactions totalEarnings totalSales')
+      .lean();
 
-    // ✅ FIXED: Handle cases where transactions is undefined
+    if (!user) return res.status(404).json({ message: 'User not found' });
+
     const transactions = (user.transactions || [])
       .sort((a, b) => new Date(b.date) - new Date(a.date))
       .slice(0, 50);
@@ -165,27 +173,37 @@ exports.getWallet = async (req, res) => {
       transactions,
     });
   } catch (err) {
-    console.error('Get wallet error:', err);
+    console.error('Get wallet error:', err.message);
     res.status(500).json({ message: 'Server error' });
   }
 };
 
-// ── Cart & Wishlist ─────────────────────────────────────────────────────────────
+// ── Cart & Wishlist (atomic updates — no race condition, returns populated cart)
 exports.toggleCartItem = async (req, res) => {
   try {
     const { noteId } = req.body;
-    const user = await User.findById(req.user._id);
-    
-    const index = user.cart.indexOf(noteId);
-    if (index > -1) {
-      user.cart.splice(index, 1);
-    } else {
-      user.cart.push(noteId);
-    }
-    
-    await user.save();
-    res.json({ message: index > -1 ? 'Removed from cart' : 'Added to cart', cart: user.cart });
+    if (!isValidObjectId(noteId)) return res.status(400).json({ message: 'Invalid noteId' });
+
+    const noteExists = await Note.exists({ _id: noteId });
+    if (!noteExists) return res.status(404).json({ message: 'Note not found' });
+
+    const user = await User.findById(req.user._id).select('cart');
+    const inCart = user.cart.some((id) => id.toString() === String(noteId));
+
+    const updated = await User.findByIdAndUpdate(
+      req.user._id,
+      inCart ? { $pull: { cart: noteId } } : { $addToSet: { cart: noteId } },
+      { new: true }
+    )
+      .select('cart')
+      .populate('cart', 'title subject price pdfUrl uploadedBy');
+
+    res.json({
+      message: inCart ? 'Removed from cart' : 'Added to cart',
+      cart: updated.cart,
+    });
   } catch (err) {
+    console.error('Toggle cart error:', err.message);
     res.status(500).json({ message: 'Server error' });
   }
 };
@@ -193,59 +211,80 @@ exports.toggleCartItem = async (req, res) => {
 exports.toggleWishlistItem = async (req, res) => {
   try {
     const { noteId } = req.body;
-    const user = await User.findById(req.user._id);
-    
-    const index = user.wishlist.indexOf(noteId);
-    if (index > -1) {
-      user.wishlist.splice(index, 1);
-    } else {
-      user.wishlist.push(noteId);
-    }
-    
-    await user.save();
-    res.json({ message: index > -1 ? 'Removed from wishlist' : 'Added to wishlist', wishlist: user.wishlist });
+    if (!isValidObjectId(noteId)) return res.status(400).json({ message: 'Invalid noteId' });
+
+    const noteExists = await Note.exists({ _id: noteId });
+    if (!noteExists) return res.status(404).json({ message: 'Note not found' });
+
+    const user = await User.findById(req.user._id).select('wishlist');
+    const inWishlist = user.wishlist.some((id) => id.toString() === String(noteId));
+
+    const updated = await User.findByIdAndUpdate(
+      req.user._id,
+      inWishlist ? { $pull: { wishlist: noteId } } : { $addToSet: { wishlist: noteId } },
+      { new: true }
+    ).select('wishlist');
+
+    res.json({
+      message: inWishlist ? 'Removed from wishlist' : 'Added to wishlist',
+      wishlist: updated.wishlist,
+    });
   } catch (err) {
+    console.error('Toggle wishlist error:', err.message);
     res.status(500).json({ message: 'Server error' });
   }
 };
 
-// ── Follow System ─────────────────────────────────────────────────────────────
+// ── Follow System (atomic $addToSet/$pull — fixes splice(-1, 1) bug) ──────────
 exports.toggleFollow = async (req, res) => {
   try {
     const { targetUserId } = req.body;
-    if (targetUserId === req.user._id.toString()) {
-      return res.status(400).json({ message: "You cannot follow yourself" });
+    if (!isValidObjectId(targetUserId)) {
+      return res.status(400).json({ message: 'Invalid user ID' });
     }
-    
-    const me = await User.findById(req.user._id);
-    const target = await User.findById(targetUserId);
-    
+    if (String(targetUserId) === String(req.user._id)) {
+      return res.status(400).json({ message: 'You cannot follow yourself' });
+    }
+
+    const [me, target] = await Promise.all([
+      User.findById(req.user._id).select('name following'),
+      User.findById(targetUserId).select('name email emailSubscribed'),
+    ]);
     if (!target) return res.status(404).json({ message: 'User not found' });
 
-    const followingIndex = me.following.indexOf(targetUserId);
-    if (followingIndex > -1) {
-      me.following.splice(followingIndex, 1);
-      target.followers.splice(target.followers.indexOf(me._id), 1);
-    } else {
-      me.following.push(targetUserId);
-      target.followers.push(me._id);
-    }
-    
-    await me.save();
-    await target.save();
+    const alreadyFollowing = me.following.some((id) => id.toString() === String(targetUserId));
 
-    // ✅ Send 'new follower' email if just followed (not unfollow)
-    if (followingIndex === -1) {
+    const [updatedMe] = await Promise.all([
+      User.findByIdAndUpdate(
+        req.user._id,
+        alreadyFollowing
+          ? { $pull: { following: targetUserId } }
+          : { $addToSet: { following: targetUserId } },
+        { new: true }
+      ).select('following'),
+      User.findByIdAndUpdate(
+        targetUserId,
+        alreadyFollowing
+          ? { $pull: { followers: req.user._id } }
+          : { $addToSet: { followers: req.user._id } }
+      ),
+    ]);
+
+    if (!alreadyFollowing && target.email && target.emailSubscribed !== false) {
       sendEmail({
         email: target.email,
         subject: `👥 ${me.name} started following you on Notes Marketplace!`,
         html: templates.newFollowerEmail(target.name, target._id.toString(), me.name),
-        type: 'follower'
+        type: 'follower',
       }).catch(() => {});
     }
-    
-    res.json({ message: followingIndex > -1 ? 'Unfollowed' : 'Followed', following: me.following });
+
+    res.json({
+      message: alreadyFollowing ? 'Unfollowed' : 'Followed',
+      following: updatedMe.following,
+    });
   } catch (err) {
+    console.error('Toggle follow error:', err.message);
     res.status(500).json({ message: 'Server error' });
   }
 };
@@ -253,29 +292,22 @@ exports.toggleFollow = async (req, res) => {
 // ── Report User ─────────────────────────────────────────────────────────────
 exports.reportUser = async (req, res) => {
   try {
-    const Report = require('../models/Report');
-    const { id } = req.params; // The user being reported
-    const { reason } = req.body;
+    const { id } = req.params;
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
 
-    if (!reason || !reason.trim()) {
-      return res.status(400).json({ message: 'Reason is required' });
-    }
-
-    if (id === req.user._id.toString()) {
+    if (!isValidObjectId(id)) return res.status(400).json({ message: 'Invalid user ID' });
+    if (!reason) return res.status(400).json({ message: 'Reason is required' });
+    if (String(id) === String(req.user._id)) {
       return res.status(400).json({ message: 'You cannot report yourself' });
     }
 
-    const report = new Report({
-      reportedUser: id,
-      reportedBy: req.user._id,
-      reason: reason.trim(),
-    });
+    const exists = await User.exists({ _id: id });
+    if (!exists) return res.status(404).json({ message: 'User not found' });
 
-    await report.save();
-
+    await Report.create({ reportedUser: id, reportedBy: req.user._id, reason });
     res.json({ message: 'User reported successfully' });
   } catch (err) {
-    console.error('Report user error:', err);
+    console.error('Report user error:', err.message);
     res.status(500).json({ message: 'Server error' });
   }
 };

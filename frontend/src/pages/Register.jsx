@@ -8,8 +8,6 @@ import {
   FiHome, FiKey, FiArrowLeft, FiPhone, FiGift
 } from 'react-icons/fi';
 import AnimatedLogo from '../components/AnimatedLogo';
-import GoogleSignInButton from '../components/GoogleSignInButton';
-import NativeSocialLogins from '../components/NativeSocialLogins';
 
 export default function Register() {
   const [authMethod, setAuthMethod] = useState('email'); // 'email' or 'phone'
@@ -74,16 +72,19 @@ export default function Register() {
     if (error) setError('');
   };
 
-  const retryWithBackoff = async (fn, maxAttempts = 3) => {
+  // Do NOT retry 4xx client errors (email exists, weak password, invalid OTP)
+  const retryWithBackoff = async (fn, maxAttempts = 2) => {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         setRetryAttempt(attempt + 1);
         if (attempt > 0) {
           setRetrying(true);
-          await new Promise(r => setTimeout(r, Math.min(2000 * Math.pow(2, attempt - 1), 10000)));
+          await new Promise(r => setTimeout(r, Math.min(1500 * Math.pow(2, attempt - 1), 6000)));
         }
         return await fn();
       } catch (err) {
+        const status = err?.status || err?.response?.status || 0;
+        if (status >= 400 && status < 500) throw err;
         if (attempt === maxAttempts - 1) throw err;
       }
     }
@@ -96,8 +97,13 @@ export default function Register() {
     if (formData.password.length < 6) return setError('Password must be at least 6 characters');
     setLoading(true); setError(''); setRetryAttempt(0);
     try {
-      // ── If a guest session exists, upgrade it instead of creating a fresh account
-      if (isGuest && user?._id) {
+      const hasRealGuestSession =
+        isGuest &&
+        user?._id &&
+        /^[0-9a-fA-F]{24}$/.test(String(user._id)) &&
+        Boolean(localStorage.getItem('token'));
+
+      if (hasRealGuestSession) {
         await retryWithBackoff(() => API.post('/auth/convert-guest', {
           guestId: user._id,
           name: formData.name.trim(),
@@ -115,7 +121,7 @@ export default function Register() {
       }
       setStep(2);
     } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Registration failed');
+      setError(err.message || err.response?.data?.message || 'Registration failed');
     } finally { setLoading(false); setRetrying(false); setRetryAttempt(0); }
   };
 
@@ -223,18 +229,7 @@ export default function Register() {
             </div>
           )}
 
-          {/* ── Google Sign-Up/In (always visible on step 1) ── */}
-          {step === 1 && (
-            <div className="mb-5">
-              <GoogleSignInButton label="Sign up with Google" redirectTo="/profile" />
-              <div className="flex items-center gap-3 mt-5 mb-1">
-                <div className="flex-1 h-px" style={{ background: 'var(--border-strong)' }} />
-                <span className="text-xs text-gray-400 font-medium tracking-widest uppercase">Or sign up with email/phone</span>
-                <div className="flex-1 h-px" style={{ background: 'var(--border-strong)' }} />
-              </div>
-            </div>
-          )}
-          <NativeSocialLogins />
+          {/* Social Auth Removed */}
 
           {/* Error */}
           {error && (

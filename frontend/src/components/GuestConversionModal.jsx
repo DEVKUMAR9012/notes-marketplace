@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -22,7 +22,7 @@ const ConfettiBurst = () => {
         return (
           <motion.div
             key={i}
-            style={{ left: x, top: '-10px', width: size, height: size, backgroundColor: color, borderRadius: Math.random() > 0.5 ? '50%' : '2px' }}
+            style={{ position: 'fixed', left: x, top: '-10px', width: size, height: size, backgroundColor: color, borderRadius: Math.random() > 0.5 ? '50%' : '2px' }}
             animate={{ y: '110vh', rotate: Math.random() * 720 - 360, opacity: [1, 1, 0] }}
             transition={{ duration: 2 + Math.random(), delay, ease: 'easeIn' }}
           />
@@ -43,6 +43,11 @@ export default function GuestConversionModal({ isOpen, onClose, triggerReason = 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showConfetti, setShowConfetti] = useState(false);
+  const redirectTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+  }, []);
 
   // Reset on open
   useEffect(() => {
@@ -66,16 +71,30 @@ export default function GuestConversionModal({ isOpen, onClose, triggerReason = 
 
     setLoading(true); setError('');
     try {
-      await API.post('/auth/convert-guest', {
-        guestId: user?._id,
-        name: formData.name.trim(),
-        email: formData.email.trim().toLowerCase(),
-        password: formData.password,
-        college: formData.college.trim(),
-      });
+      const hasRealGuestSession =
+        user?._id &&
+        /^[0-9a-fA-F]{24}$/.test(String(user._id)) &&
+        Boolean(localStorage.getItem('token'));
+
+      if (hasRealGuestSession) {
+        await API.post('/auth/convert-guest', {
+          guestId: user._id,
+          name: formData.name.trim(),
+          email: formData.email.trim().toLowerCase(),
+          password: formData.password,
+          college: formData.college.trim(),
+        });
+      } else {
+        await API.post('/auth/register', {
+          name: formData.name.trim(),
+          email: formData.email.trim().toLowerCase(),
+          password: formData.password,
+          college: formData.college.trim(),
+        });
+      }
       setStep('otp');
     } catch (err) {
-      setError(err.response?.data?.message || 'Something went wrong. Try again.');
+      setError(err.message || err.response?.data?.message || 'Something went wrong. Try again.');
     } finally {
       setLoading(false);
     }
@@ -95,13 +114,13 @@ export default function GuestConversionModal({ isOpen, onClose, triggerReason = 
       login(data);
       setStep('success');
       setShowConfetti(true);
-      setTimeout(() => {
+      redirectTimerRef.current = setTimeout(() => {
         setShowConfetti(false);
         onClose();
         navigate('/profile');
       }, 2800);
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid or expired code');
+      setError(err.message || err.response?.data?.message || 'Invalid or expired code');
     } finally {
       setLoading(false);
     }

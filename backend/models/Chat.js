@@ -8,7 +8,7 @@ const chatSchema = new mongoose.Schema(
       text:     { type: String, default: '' },
       senderId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       sentAt:   { type: Date, default: Date.now },
-      type:     { type: String, enum: ['text', 'file', 'quickReply'], default: 'text' },
+      type:     { type: String, enum: ['text', 'file', 'quickReply', 'poll'], default: 'text' },
     },
 
     unreadCounts: { type: Map, of: Number, default: {} },

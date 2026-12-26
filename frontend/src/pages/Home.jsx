@@ -1,7 +1,7 @@
 import { motion, useInView, animate } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
-import { FiArrowRight, FiBook, FiBriefcase, FiCompass, FiCpu, FiMonitor, FiPlayCircle, FiBookOpen, FiBox, FiTarget, FiFeather, FiAward } from 'react-icons/fi';
+import { FiArrowRight, FiBook, FiBriefcase, FiCompass, FiCpu, FiMonitor, FiPlayCircle, FiBookOpen } from 'react-icons/fi';
 import API from '../utils/api';
 import UniversitySection from '../components/UniversitySection';
 

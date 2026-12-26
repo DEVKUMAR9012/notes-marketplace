@@ -39,8 +39,10 @@ export async function downloadFile(url, nameHint = 'file') {
 
     // ── 3. Cloudinary raw files: proxy through our backend to bypass CORS ────
     if (url.includes('res.cloudinary.com')) {
-      const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
-      const proxyUrl = `${API_BASE}/chat/download-proxy?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(fileName)}`;
+      let apiBase = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+      if (apiBase.endsWith('/')) apiBase = apiBase.slice(0, -1);
+      if (!apiBase.endsWith('/api')) apiBase += '/api';
+      const proxyUrl = `${apiBase}/chat/download-proxy?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(fileName)}`;
       const a = document.createElement('a');
       a.href = proxyUrl;
       a.download = fileName;

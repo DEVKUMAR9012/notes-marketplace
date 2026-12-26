@@ -21,17 +21,17 @@ class ErrorBoundary extends React.Component {
         return this.props.fallback;
       }
       return (
-        <div className="h-96 flex flex-col items-center justify-center gap-4 bg-white/5 border border-white/10 rounded-3xl p-8">
-          <div className="w-16 h-16 rounded-2xl bg-red-500/10 flex items-center justify-center text-red-400">
+        <div className="min-h-[24rem] flex flex-col items-center justify-center gap-4 theme-card rounded-3xl p-8 m-4">
+          <div className="w-16 h-16 rounded-2xl bg-red-100 flex items-center justify-center text-red-500">
             <FiAlertTriangle size={28} />
           </div>
-          <h3 className="text-xl font-bold text-white">Something went wrong</h3>
-          <p className="text-gray-400 max-w-md text-center">
+          <h3 className="text-xl font-bold text-gray-900">Something went wrong</h3>
+          <p className="text-gray-600 max-w-md text-center text-sm">
             {this.state.error?.message || "An unexpected error occurred in this module."}
           </p>
-          <button 
+          <button
             onClick={() => this.setState({ hasError: false, error: null })}
-            className="mt-4 bg-white/10 hover:bg-white/20 text-white px-5 py-2.5 rounded-xl transition font-medium"
+            className="mt-4 btn-accent px-5 py-2.5 rounded-xl transition font-semibold text-sm"
           >
             Try Again
           </button>

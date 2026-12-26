@@ -16,9 +16,8 @@ import IntroReel from './components/IntroReel';
 // This means the browser only downloads code for the page the user is on.
 const Home          = lazy(() => import('./pages/Home'));
 const Explorer      = lazy(() => import('./pages/Explorer'));
-const LoginSocialOnly = lazy(() => import('./pages/LoginSocialOnly'));
-const RegisterSocialOnly = lazy(() => import('./pages/RegisterSocialOnly'));
-const GitHubCallback   = lazy(() => import('./pages/GitHubCallback'));
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
 const VerifyOTP     = lazy(() => import('./pages/VerifyOTP'));
 const Books         = lazy(() => import('./pages/Books'));
 const Upload        = lazy(() => import('./pages/Upload'));
@@ -90,10 +89,10 @@ function App() {
                 <Suspense fallback={<PageLoader />}>
                   <Routes>
                     {/* ── PUBLIC ROUTES ── */}
-                    <Route path="/login"                  element={<LoginSocialOnly />} />
-                    <Route path="/register"               element={<RegisterSocialOnly />} />
+                    <Route path="/login"                  element={<Login />} />
+                    <Route path="/register"               element={<Register />} />
                     <Route path="/verify-otp"             element={<VerifyOTP />} />
-                    <Route path="/auth/github/callback"   element={<GitHubCallback />} />
+                    <Route path="/auth/github/callback"   element={<Navigate to="/login" replace />} />
 
                     {/* ── PROTECTED ROUTES ── */}
                     <Route path="/" element={

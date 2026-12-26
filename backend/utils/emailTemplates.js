@@ -3,6 +3,8 @@
 // All templates are mobile-responsive, dark-themed HTML emails
 // ============================================================
 
+const { escapeHtml } = require('./validators');
+
 const BASE_URL = process.env.FRONTEND_URL || 'https://noteshere.site';
 const BACKEND_URL = process.env.BACKEND_URL || 'https://notes-marketplace-backend.onrender.com';
 
@@ -18,7 +20,7 @@ const wrap = (title, content, userId = '') => {
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>${title}</title>
+  <title>${escapeHtml(title)}</title>
 </head>
 <body style="margin:0;padding:0;background:#0f0f1a;font-family:'Segoe UI',Arial,sans-serif;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#0f0f1a;padding:40px 20px;">
@@ -97,7 +99,7 @@ const stat = (label, value) => `
 // =============================================================================
 exports.otpEmail = (name, otp) => wrap(
   'Verify Your Email',
-  `<h2 style="color:#fff;margin:0 0 8px;font-size:24px;">Hi ${name}! 👋</h2>
+  `<h2 style="color:#fff;margin:0 0 8px;font-size:24px;">Hi ${escapeHtml(name)}! 👋</h2>
    <p style="color:rgba(255,255,255,0.65);margin:0 0 24px;font-size:16px;line-height:1.6;">
      Welcome to Notes Marketplace! Use the code below to verify your email address.
    </p>
@@ -122,7 +124,7 @@ exports.otpEmail = (name, otp) => wrap(
 // =============================================================================
 exports.welcomeEmail = (name, userId) => wrap(
   `Welcome to Notes Marketplace, ${name}!`,
-  `<h2 style="color:#fff;margin:0 0 8px;font-size:24px;">Welcome aboard, ${name}! 🎉</h2>
+  `<h2 style="color:#fff;margin:0 0 8px;font-size:24px;">Welcome aboard, ${escapeHtml(name)}! 🎉</h2>
    <p style="color:rgba(255,255,255,0.65);margin:0 0 24px;font-size:16px;line-height:1.6;">
      Your email is verified and your account is ready. Here's what you can do:
    </p>
@@ -159,12 +161,12 @@ exports.purchaseEmail = (name, userId, noteTitle, amount, noteId) => wrap(
   `Purchase Confirmed - ${noteTitle}`,
   `<h2 style="color:#fff;margin:0 0 8px;font-size:24px;">Purchase Confirmed! ✅</h2>
    <p style="color:rgba(255,255,255,0.65);margin:0 0 24px;font-size:16px;line-height:1.6;">
-     Hi ${name}, your purchase was successful. Here are your order details:
+     Hi ${escapeHtml(name)}, your purchase was successful. Here are your order details:
    </p>
    ${card(`
      <table width="100%" cellpadding="0" cellspacing="0">
-       ${stat('Note Title', noteTitle)}
-       ${stat('Amount Paid', `₹${amount}`)}
+       ${stat('Note Title', escapeHtml(noteTitle))}
+       ${stat('Amount Paid', `₹${escapeHtml(amount)}`)}
        ${stat('Status', '<span style="color:#22c55e;">✓ Paid</span>')}
        ${stat('Date', new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }))}
      </table>
@@ -183,7 +185,7 @@ exports.newFollowerEmail = (name, userId, followerName) => wrap(
   `${followerName} started following you!`,
   `<h2 style="color:#fff;margin:0 0 8px;font-size:24px;">You have a new follower! 🎯</h2>
    <p style="color:rgba(255,255,255,0.65);margin:0 0 24px;font-size:16px;line-height:1.6;">
-     Hi ${name}, <strong style="color:#a78bfa;">${followerName}</strong> just started following you
+     Hi ${escapeHtml(name)}, <strong style="color:#a78bfa;">${escapeHtml(followerName)}</strong> just started following you
      on Notes Marketplace. They'll be notified every time you upload new notes!
    </p>
    ${card(`
@@ -193,7 +195,7 @@ exports.newFollowerEmail = (name, userId, followerName) => wrap(
                    font-size:28px;margin-bottom:12px;">
          👤
        </div>
-       <p style="color:#fff;font-size:18px;font-weight:700;margin:0;">${followerName}</p>
+       <p style="color:#fff;font-size:18px;font-weight:700;margin:0;">${escapeHtml(followerName)}</p>
        <p style="color:rgba(255,255,255,0.4);font-size:13px;margin:4px 0 0;">New Follower</p>
      </div>
    `)}
@@ -211,17 +213,17 @@ exports.newNoteAlertEmail = (name, userId, noteTitle, sellerName, noteId, price)
   `New Note: ${noteTitle} by ${sellerName}`,
   `<h2 style="color:#fff;margin:0 0 8px;font-size:24px;">New Note Available! 📚</h2>
    <p style="color:rgba(255,255,255,0.65);margin:0 0 24px;font-size:16px;line-height:1.6;">
-     Hi ${name}, <strong style="color:#a78bfa;">${sellerName}</strong> — someone you follow —
+     Hi ${escapeHtml(name)}, <strong style="color:#a78bfa;">${escapeHtml(sellerName)}</strong> — someone you follow —
      just uploaded a new note!
    </p>
    ${card(`
      <table width="100%" cellpadding="0" cellspacing="0">
-       ${stat('Note Title', `<span style="color:#a78bfa;">${noteTitle}</span>`)}
-       ${stat('By', sellerName)}
-       ${stat('Price', price === 0 ? '<span style="color:#22c55e;">FREE</span>' : `₹${price}`)}
+       ${stat('Note Title', `<span style="color:#a78bfa;">${escapeHtml(noteTitle)}</span>`)}
+       ${stat('By', escapeHtml(sellerName))}
+       ${stat('Price', price === 0 ? '<span style="color:#22c55e;">FREE</span>' : `₹${escapeHtml(price)}`)}
      </table>
    `)}
-   ${btn('View Note →', `${BASE_URL}/notes/${noteId}`)}`,
+   ${btn('View Note →', `${BASE_URL}/note/${encodeURIComponent(noteId)}/preview`)}`,
   userId
 );
 
@@ -232,7 +234,7 @@ exports.passwordResetEmail = (name, otp) => wrap(
   'Password Reset Code',
   `<h2 style="color:#fff;margin:0 0 8px;font-size:24px;">Reset Your Password 🔐</h2>
    <p style="color:rgba(255,255,255,0.65);margin:0 0 24px;font-size:16px;line-height:1.6;">
-     Hi ${name}, use the code below to reset your password.
+     Hi ${escapeHtml(name)}, use the code below to reset your password.
    </p>
    ${card(`
      <p style="color:rgba(255,255,255,0.5);font-size:13px;text-align:center;margin:0 0 16px;">
@@ -255,10 +257,28 @@ exports.passwordResetEmail = (name, otp) => wrap(
 // =============================================================================
 exports.campaignEmail = (name, userId, subject, htmlBody) => wrap(
   subject,
-  `<h2 style="color:#fff;margin:0 0 16px;font-size:24px;">Hi ${name}! 👋</h2>
+  `<h2 style="color:#fff;margin:0 0 16px;font-size:24px;">Hi ${escapeHtml(name)}! 👋</h2>
    <div style="color:rgba(255,255,255,0.75);font-size:15px;line-height:1.8;">
      ${htmlBody}
    </div>
    ${btn('Visit Notes Marketplace →', BASE_URL)}`,
+  userId
+);
+
+// =============================================================================
+// 8. NEW CHAT MESSAGE EMAIL
+// =============================================================================
+exports.newMessageEmail = (recipientName, senderName, messageText, userId) => wrap(
+  `New Message from ${senderName}`,
+  `<h2 style="color:#fff;margin:0 0 8px;font-size:24px;">New Message! 💬</h2>
+   <p style="color:rgba(255,255,255,0.65);margin:0 0 24px;font-size:16px;line-height:1.6;">
+     Hi ${escapeHtml(recipientName)}, you have a new message from <strong style="color:#a78bfa;">${escapeHtml(senderName)}</strong>:
+   </p>
+   ${card(`
+     <p style="color:#fff;font-size:15px;line-height:1.5;margin:0;font-style:italic;">
+       "${escapeHtml(messageText)}"
+     </p>
+   `)}
+   ${btn('Reply Now →', `${BASE_URL}/chat`)}`,
   userId
 );

@@ -11,18 +11,20 @@ cloudinary.config({
 const storage = new CloudinaryStorage({
   cloudinary,
   params: async (req, file) => {
-    const isImage = file.mimetype.startsWith('image/');
-    const isAudio = file.mimetype.startsWith('audio/') || file.originalname.endsWith('.webm') || file.originalname.endsWith('.mp3');
+    const mime = (file.mimetype || '').toLowerCase();
+    const name = (file.originalname || '').toLowerCase();
+    const isImage = mime.startsWith('image/');
+    const isAudio = mime.startsWith('audio/') || name.endsWith('.webm') || name.endsWith('.mp3') || name.endsWith('.wav') || name.endsWith('.ogg');
     return {
       folder: 'chat-files',
       resource_type: isImage ? 'image' : (isAudio ? 'video' : 'raw'),
-      allowed_formats: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'webm', 'mp3', 'wav', 'ogg', 'mpeg'],
       transformation: isImage ? [{ width: 1200, quality: 'auto' }] : undefined,
     };
   },
 });
 
 const fileFilter = (req, file, cb) => {
+  const mime = (file.mimetype || '').toLowerCase();
   const allowed = [
     'image/jpeg',
     'image/png',
@@ -42,7 +44,7 @@ const fileFilter = (req, file, cb) => {
     'audio/ogg',
     'video/webm'
   ];
-  if (allowed.includes(file.mimetype) || file.mimetype.startsWith('audio/')) cb(null, true);
+  if (allowed.includes(mime) || mime.startsWith('audio/')) cb(null, true);
   else cb(new Error('Invalid file format. Allowed: Images, Docs, PDFs, and Audio.'), false);
 };
 

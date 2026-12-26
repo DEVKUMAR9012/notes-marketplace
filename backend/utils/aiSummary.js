@@ -1,4 +1,5 @@
 const { callGeminiWithFallback } = require('./geminiKeyManager');
+const { isSafeRemoteUrl } = require('./validators');
 const fs = require('fs');
 
 /**
@@ -19,13 +20,15 @@ const generateAISummary = async (pdfFilePath, title, subject, itemType = 'note')
 
       let buffer;
 
-      // Check if it is a remote url
+      // Check if it is a remote url (with SSRF guard & timeout)
       if (pdfFilePath && pdfFilePath.startsWith('http')) {
-        const response = await fetch(pdfFilePath);
+        if (!isSafeRemoteUrl(pdfFilePath)) throw new Error('Unsafe remote PDF URL');
+        const response = await fetch(pdfFilePath, { signal: AbortSignal.timeout(15000) });
         if (!response.ok) throw new Error(`Failed to fetch PDF: ${response.statusText}`);
         const arrayBuffer = await response.arrayBuffer();
+        if (arrayBuffer.byteLength > 20 * 1024 * 1024) throw new Error('PDF too large for summary extraction');
         buffer = Buffer.from(arrayBuffer);
-      } else if (pdfFilePath) {
+      } else if (pdfFilePath && fs.existsSync(pdfFilePath)) {
         buffer = fs.readFileSync(pdfFilePath);
       }
 

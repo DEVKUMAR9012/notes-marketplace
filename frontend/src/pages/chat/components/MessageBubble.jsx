@@ -9,30 +9,35 @@ import PDFThumbnail from '../../../components/PDFThumbnail';
 import { downloadFile, buildPdfUrl } from '../../../utils/downloadPdf';
 import { useAuth } from '../../../context/AuthContext';
 
-// ─── Module-level cache — survives re-renders, shared across all bubbles ──────
-const NOTE_CACHE = {};
-const NOTE_PENDING = {}; // noteId → [callbacks]
+// Bounded LRU/FIFO Map cache (max 200 entries) — prevents unbounded memory growth
+const NOTE_CACHE_MAX = 200;
+const NOTE_CACHE = new Map();
+const NOTE_PENDING = new Map(); // noteId → [callbacks]
+
+function setNoteCache(noteId, entry) {
+  if (NOTE_CACHE.size >= NOTE_CACHE_MAX) {
+    const oldestKey = NOTE_CACHE.keys().next().value;
+    NOTE_CACHE.delete(oldestKey);
+  }
+  NOTE_CACHE.set(noteId, entry);
+}
 
 function fetchNoteMetadata(noteId, cb) {
-  // Already cached → instant callback
-  if (NOTE_CACHE[noteId]) { cb(NOTE_CACHE[noteId]); return; }
+  if (NOTE_CACHE.has(noteId)) { cb(NOTE_CACHE.get(noteId)); return; }
+  if (NOTE_PENDING.has(noteId)) { NOTE_PENDING.get(noteId).push(cb); return; }
 
-  // Already in-flight → queue the callback
-  if (NOTE_PENDING[noteId]) { NOTE_PENDING[noteId].push(cb); return; }
-
-  // Start new request
-  NOTE_PENDING[noteId] = [cb];
+  NOTE_PENDING.set(noteId, [cb]);
   API.get(`/notes/${noteId}`)
     .then(res => {
       const data = res.data?.data || res.data;
-      NOTE_CACHE[noteId] = { loading: false, data: data?._id ? data : null, error: !data?._id };
+      setNoteCache(noteId, { loading: false, data: data?._id ? data : null, error: !data?._id });
     })
     .catch(() => {
-      NOTE_CACHE[noteId] = { loading: false, data: null, error: true };
+      setNoteCache(noteId, { loading: false, data: null, error: true });
     })
     .finally(() => {
-      (NOTE_PENDING[noteId] || []).forEach(fn => fn(NOTE_CACHE[noteId]));
-      delete NOTE_PENDING[noteId];
+      (NOTE_PENDING.get(noteId) || []).forEach(fn => fn(NOTE_CACHE.get(noteId)));
+      NOTE_PENDING.delete(noteId);
     });
 }
 
@@ -71,13 +76,13 @@ const THUMB_GRADIENTS = [
 // ─── Rich Note Preview Card ───────────────────────────────────────────────────
 function RichNotePreviewCard({ noteId }) {
   const [state, setState] = useState(
-    NOTE_CACHE[noteId] || { loading: true, data: null, error: false }
+    NOTE_CACHE.get(noteId) || { loading: true, data: null, error: false }
   );
   const { user } = useAuth();
   const navigate   = useNavigate();
 
   useEffect(() => {
-    if (NOTE_CACHE[noteId]) { setState(NOTE_CACHE[noteId]); return; }
+    if (NOTE_CACHE.has(noteId)) { setState(NOTE_CACHE.get(noteId)); return; }
     let alive = true;
     fetchNoteMetadata(noteId, s => { if (alive) setState(s); });
     return () => { alive = false; };
@@ -102,14 +107,14 @@ function RichNotePreviewCard({ noteId }) {
     if (canDownload && note.pdfUrl) {
       downloadFile(buildPdfUrl(note.pdfUrl), note.title);
     } else {
-      navigate(`/books?noteId=${note._id}`);
+      navigate(`/note/${note._id}/preview`);
     }
   }, [canDownload, note, navigate]);
 
   const handleCardClick = useCallback((e) => {
     e.stopPropagation();
     if (!note) return;
-    navigate(`/books?noteId=${note._id}`);
+    navigate(`/note/${note._id}/preview`);
   }, [note, navigate]);
 
   if (state.loading) {
@@ -449,7 +454,7 @@ function DocumentAttachmentCard({ msg, API_BASE_URL, onPreview }) {
   const previewUrl = rawUrl ? rawUrl.replace(/fl_attachment(:[^/]*)?\/|fl_attachment,?[^/]*\//ig, '') : '';
   const downloadUrl = rawUrl;
   const fileName = getMessageFileName(msg);
-  const { label, badge, tone } = getDocumentLabel(msg);
+  const { badge, tone } = getDocumentLabel(msg);
   const fileSize = formatFileSize(msg.fileSize);
   const uploadProgress = Math.max(0, Math.min(100, Math.round(msg.uploadProgress || 0)));
   const previewActionLabel = isPdfDocument(msg) || isTextDocument(msg) || isOfficeDocument(msg) ? 'Preview' : 'Open';
@@ -503,7 +508,7 @@ function DocumentAttachmentCard({ msg, API_BASE_URL, onPreview }) {
       <div className="chat-document-details">
         <h4 className="chat-document-title" title={fileName}>{fileName}</h4>
         <div className="chat-document-meta">
-          {msg.failed ? <span style={{color: '#fca5a5'}}>Upload failed</span> : msg.pending ? 'Preparing upload...' : `${fileSize} · shared by ${msg.sender?.name || 'dev soni'}`}
+          {msg.failed ? <span style={{color: '#fca5a5'}}>Upload failed</span> : msg.pending ? 'Preparing upload...' : `${fileSize} · shared by ${msg.sender?.name || 'Member'}`}
         </div>
       </div>
 

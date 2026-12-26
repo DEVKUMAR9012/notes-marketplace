@@ -3,52 +3,10 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const axios = require('axios');
 const { UAParser } = require('ua-parser-js');
-const { OAuth2Client } = require('google-auth-library');
-
-const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
-
-// ── Session Metadata Helper ─────────────────────────────────────────────────
-// Extracts IP, browser, OS, and geo-location for every login/init event.
-// Geo lookup is fire-and-forget with a 2-second timeout so it never blocks auth.
-async function getSessionMetadata(req) {
-  // Real IP behind Vercel / Cloudflare / Nginx proxies
-  const rawIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || req.ip || '';
-  const ipAddress = rawIp.split(',')[0].trim() || 'Unknown';
-
-  // Parse browser + OS from User-Agent
-  const userAgentString = req.headers['user-agent'] || 'Unknown';
-  const parser = new UAParser(userAgentString);
-  const { name: bName = 'Browser', version: bVer = '' } = parser.getBrowser();
-  const { name: osName = 'OS' } = parser.getOS();
-  const browser = `${bName} ${bVer} (${osName})`.trim();
-
-  // Geo lookup — skip for localhost, timeout in 2s
-  let location = 'Unknown';
-  let lat = 27.1751; // default fallback coordinates (Agra, India)
-  let lon = 78.0421; // default fallback coordinates (Agra, India)
-  const isLocal = ipAddress === '::1' || ipAddress === '127.0.0.1' || ipAddress === 'Unknown';
-  if (!isLocal) {
-    try {
-      const geo = await axios.get(
-        `http://ip-api.com/json/${ipAddress}?fields=lat,lon,city,regionName,country`,
-        { timeout: 2000 }
-      );
-      if (geo.data?.city) location = `${geo.data.city}, ${geo.data.country}`;
-      if (geo.data?.lat) {
-        lat = geo.data.lat;
-        lon = geo.data.lon;
-      }
-    } catch {
-      location = 'Lookup unavailable';
-    }
-  } else {
-    location = 'Localhost';
-  }
-
-  return { ipAddress, location, lat, lon, userAgent: userAgentString, browser };
-}
 const sendEmail = require('../utils/sendEmail');
 const templates = require('../utils/emailTemplates');
+const { normalizeEmail, isValidEmail, isValidObjectId } = require('../utils/validators');
+const { invalidateUser } = require('../utils/fastCache');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) throw new Error('ERROR: JWT_SECRET missing in .env');
@@ -57,28 +15,98 @@ const generateToken = (userId) => {
   return jwt.sign({ id: userId }, JWT_SECRET, { expiresIn: '30d' });
 };
 
-// ✅ HELPER: Send email in background (non-blocking)
 const sendEmailAsync = (emailOptions) => {
-  // Fire-and-forget: don't await, let it run in background
-  sendEmail(emailOptions).catch(err => {
+  sendEmail(emailOptions).catch((err) => {
     console.error('❌ Background email error:', err.message);
-    // Error is logged but doesn't break the user's experience
   });
 };
 
-// ✅ HELPER: Generate email HTML (now using branded templates)
-const generateOTPEmailHTML = (name, otp) => templates.otpEmail(name, otp);
-const generateResetEmailHTML = (name, otp) => templates.passwordResetEmail(name, otp);
+const INDIAN_PHONE_REGEX = /^[6-9]\d{9}$/;
+const OTP_REGEX = /^\d{6}$/;
+
+const extractBasicMetadata = (req) => {
+  const rawIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || req.ip || '';
+  const ipAddress = String(rawIp).split(',')[0].trim() || 'Unknown';
+  const userAgentString = req.headers['user-agent'] || 'Unknown';
+  const parser = new UAParser(userAgentString);
+  const { name: bName = 'Browser', version: bVer = '' } = parser.getBrowser();
+  const { name: osName = 'OS' } = parser.getOS();
+  const browser = `${bName} ${bVer} (${osName})`.trim();
+  return { ipAddress, location: 'Unknown', lat: 0, lon: 0, userAgent: userAgentString, browser };
+};
+
+// Fire-and-forget session metadata update — never blocks login/guest-init latency (O(1) response path)
+const captureSessionMetadataAsync = (userId, req) => {
+  const meta = extractBasicMetadata(req);
+  const isLocal =
+    meta.ipAddress === '::1' ||
+    meta.ipAddress === '127.0.0.1' ||
+    meta.ipAddress === '::ffff:127.0.0.1' ||
+    meta.ipAddress === 'Unknown';
+
+  if (isLocal) {
+    meta.location = 'Localhost';
+    User.findByIdAndUpdate(userId, { lastLogin: new Date(), lastLoginMetadata: meta }).catch(() => {});
+    return;
+  }
+
+  axios
+    .get(`http://ip-api.com/json/${encodeURIComponent(meta.ipAddress)}?fields=lat,lon,city,country`, {
+      timeout: 2000,
+    })
+    .then((geo) => {
+      if (geo.data?.city) meta.location = `${geo.data.city}, ${geo.data.country || ''}`.trim().replace(/,$/, '');
+      if (typeof geo.data?.lat === 'number') {
+        meta.lat = geo.data.lat;
+        meta.lon = geo.data.lon;
+      }
+    })
+    .catch(() => {
+      meta.location = 'Lookup unavailable';
+    })
+    .finally(() => {
+      User.findByIdAndUpdate(userId, { lastLogin: new Date(), lastLoginMetadata: meta }).catch(() => {});
+    });
+};
+
+const sanitizeUser = (user) => ({
+  _id: user._id,
+  name: user.name,
+  email: user.email,
+  phone: user.phone,
+  college: user.college || '',
+  avatar: user.avatar || '',
+  profileImage: user.profileImage || '',
+  earnings: user.earnings || 0,
+  role: user.role || 'user',
+  sellerStatus: user.sellerStatus || 'none',
+  isGuest: Boolean(user.isGuest),
+  isVerified: Boolean(user.isVerified),
+  guestTokenNo: user.guestTokenNo,
+});
 
 // ========== REGISTER ==========
 exports.register = async (req, res) => {
-  const { name, email, password, college } = req.body;
   try {
-    if (!name || !email || !password) {
+    const cleanName = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const cleanEmail = normalizeEmail(req.body.email);
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const cleanCollege = typeof req.body.college === 'string' ? req.body.college.trim() : '';
+
+    if (!cleanName || !cleanEmail || !password) {
       return res.status(400).json({ success: false, message: 'Please provide name, email, and password' });
     }
+    if (cleanName.length < 2 || cleanName.length > 50) {
+      return res.status(400).json({ success: false, message: 'Name must be between 2 and 50 characters' });
+    }
+    if (!isValidEmail(cleanEmail)) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid email address' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
+    }
 
-    const userExists = await User.findOne({ email });
+    const userExists = await User.findOne({ email: cleanEmail });
 
     if (userExists && userExists.isVerified) {
       return res.status(400).json({ success: false, message: 'An account with this email already exists. Please login.' });
@@ -86,52 +114,60 @@ exports.register = async (req, res) => {
 
     let user;
     if (userExists && !userExists.isVerified) {
-      userExists.name = name;
-      userExists.college = college || '';
+      userExists.name = cleanName;
+      userExists.college = cleanCollege;
       userExists.password = password;
       user = userExists;
     } else {
-      user = await User.create({ name, email, password, college: college || '' });
+      user = new User({ name: cleanName, email: cleanEmail, password, college: cleanCollege });
     }
 
+    // Generate OTP before single DB save (saves 1 DB round-trip)
     const otp = user.generateAuthOTP();
-    await user.save({ validateBeforeSave: false });
+    await user.save();
 
-    // ✅ FIRE-AND-FORGET: Send branded OTP email in background
     sendEmailAsync({
       email: user.email,
       subject: '📚 Notes Marketplace - Your Verification Code',
       message: `Your verification code is: ${otp}. It expires in 10 minutes.`,
-      html: generateOTPEmailHTML(user.name, otp),
-      type: 'otp'
+      html: templates.otpEmail(user.name, otp),
+      type: 'otp',
     });
 
-    // ✅ Return success immediately (email sends in background)
-    res.status(201).json({ 
-      success: true, 
+    res.status(201).json({
+      success: true,
       message: 'Account created! Check your email for verification code. It may take a few moments to arrive.',
-      emailSent: true 
+      emailSent: true,
     });
   } catch (error) {
-    console.error('Registration error:', error);
-    res.status(500).json({ success: false, message: error.message });
+    console.error('Registration error:', error.message);
+    if (error.code === 11000) {
+      return res.status(400).json({ success: false, message: 'An account with this email already exists.' });
+    }
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+    res.status(500).json({ success: false, message: 'Registration failed. Please try again.' });
   }
 };
 
-// ========== LOGIN (with isVerified check) ==========
+// ========== LOGIN ==========
 exports.login = async (req, res) => {
-  const { email, password } = req.body;
   try {
-    if (!email || !password) {
+    const cleanEmail = normalizeEmail(req.body.email);
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+
+    if (!cleanEmail || !password) {
       return res.status(400).json({ success: false, message: 'Please provide email and password' });
     }
 
-    const user = await User.findOne({ email }).select('+password');
+    const user = await User.findOne({ email: cleanEmail }).select('+password');
     if (!user) {
       return res.status(401).json({ success: false, message: 'Invalid email or password' });
     }
-
-    // ✅ IMPROVEMENT 1: Block unverified users
+    if (user.isBlocked) {
+      return res.status(403).json({ success: false, message: 'Your account has been blocked. Contact support.' });
+    }
     if (!user.isVerified) {
       return res.status(401).json({ success: false, message: 'Please verify your email before logging in.' });
     }
@@ -141,86 +177,79 @@ exports.login = async (req, res) => {
       return res.status(401).json({ success: false, message: 'Invalid email or password' });
     }
 
-    // Capture session metadata (non-blocking — fire alongside response)
-    const metadata = await getSessionMetadata(req);
-    User.findByIdAndUpdate(user._id, {
-      lastLogin: new Date(),
-      lastLoginMetadata: metadata,
-    }).catch(() => {}); // Never block login on this
+    captureSessionMetadataAsync(user._id, req);
 
     res.status(200).json({
       success: true,
       token: generateToken(user._id),
-      user: {
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        college: user.college,
-        earnings: user.earnings || 0,
-        role: user.role || 'user'
-      }
+      user: sanitizeUser(user),
     });
   } catch (error) {
-    console.error('Login error:', error);
-    res.status(500).json({ success: false, message: error.message });
+    console.error('Login error:', error.message);
+    res.status(500).json({ success: false, message: 'Login failed. Please try again.' });
   }
 };
 
 // ========== VERIFY EMAIL ==========
 exports.verifyEmail = async (req, res) => {
   try {
-    const { email, otp } = req.body;
-    if (!email || !otp) {
-      return res.status(400).json({ success: false, message: 'Please provide email and code' });
+    const cleanEmail = normalizeEmail(req.body.email);
+    const cleanOtp = typeof req.body.otp === 'string' ? req.body.otp.trim() : '';
+
+    if (!cleanEmail || !OTP_REGEX.test(cleanOtp)) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid email and 6-digit code' });
     }
 
-    const hashedOTP = crypto.createHash('sha256').update(otp).digest('hex');
+    const hashedOTP = crypto.createHash('sha256').update(cleanOtp).digest('hex');
     const user = await User.findOne({
-      email: email.toLowerCase(),
+      email: cleanEmail,
       otpCode: hashedOTP,
-      otpExpire: { $gt: Date.now() }
+      otpExpire: { $gt: Date.now() },
     });
 
     if (!user) {
       return res.status(400).json({ success: false, message: 'Invalid or expired verification code' });
     }
+    if (user.isBlocked) {
+      return res.status(403).json({ success: false, message: 'Your account has been blocked.' });
+    }
 
     user.isVerified = true;
+    user.isEmailVerified = true;
     user.otpCode = undefined;
     user.otpExpire = undefined;
     await user.save();
 
-    // ✅ Send welcome email after verification (fire-and-forget)
     sendEmailAsync({
       email: user.email,
       subject: '🎉 Welcome to Notes Marketplace!',
       html: templates.welcomeEmail(user.name, user._id.toString()),
-      type: 'welcome'
+      type: 'welcome',
     });
 
     res.status(200).json({
       success: true,
       token: generateToken(user._id),
-      user: { _id: user._id, name: user.name, email: user.email, college: user.college, earnings: user.earnings || 0, role: user.role || 'user' }
+      user: sanitizeUser(user),
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('Verify email error:', error.message);
+    res.status(500).json({ success: false, message: 'Verification failed. Please try again.' });
   }
 };
 
 // ========== RESEND OTP ==========
 exports.resendOtp = async (req, res) => {
   try {
-    const { email } = req.body;
-    if (!email) {
-      return res.status(400).json({ success: false, message: 'Email is required' });
+    const cleanEmail = normalizeEmail(req.body.email);
+    if (!cleanEmail || !isValidEmail(cleanEmail)) {
+      return res.status(400).json({ success: false, message: 'Valid email is required' });
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() });
+    const user = await User.findOne({ email: cleanEmail });
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found. Please register first.' });
     }
-
     if (user.isVerified) {
       return res.status(400).json({ success: false, message: 'Email already verified. Please login.' });
     }
@@ -228,77 +257,87 @@ exports.resendOtp = async (req, res) => {
     const otp = user.generateAuthOTP();
     await user.save({ validateBeforeSave: false });
 
-    // ✅ FIRE-AND-FORGET: Send branded OTP email
     sendEmailAsync({
       email: user.email,
       subject: '📚 Notes Marketplace - Resend Verification Code',
       message: `Your new verification code is: ${otp}. It expires in 10 minutes.`,
-      html: generateOTPEmailHTML(user.name, otp),
-      type: 'otp'
+      html: templates.otpEmail(user.name, otp),
+      type: 'otp',
     });
 
-    res.status(200).json({ 
-      success: true, 
-      message: 'New verification code sent! Check your email.' 
+    res.status(200).json({
+      success: true,
+      message: 'New verification code sent! Check your email.',
     });
   } catch (error) {
-    console.error('Resend OTP error:', error);
+    console.error('Resend OTP error:', error.message);
     res.status(500).json({ success: false, message: 'Server error. Please try again.' });
   }
 };
 
 // ========== GET ME ==========
-exports.getMe = async (req, res) => {
-  try {
-    const user = await User.findById(req.user._id);
-    res.status(200).json({ success: true, user });
-  } catch (error) {
-    res.status(500).json({ success: false, message: 'Server error', error: error.message });
-  }
+exports.getMe = (req, res) => {
+  res.status(200).json({ success: true, user: req.user });
 };
 
-// ========== UPDATE PROFILE ==========
+// ========== UPDATE PROFILE (allow-listed — no unverified email hijack) ==========
 exports.updateProfile = async (req, res) => {
   try {
-    const fieldsToUpdate = {
-      name: req.body.name,
-      email: req.body.email,
-      college: req.body.college
-    };
-    const user = await User.findByIdAndUpdate(req.user._id, fieldsToUpdate, { new: true, runValidators: true });
+    const fieldsToUpdate = {};
+    if (typeof req.body.name === 'string' && req.body.name.trim()) {
+      fieldsToUpdate.name = req.body.name.trim();
+    }
+    if (typeof req.body.college === 'string') {
+      fieldsToUpdate.college = req.body.college.trim();
+    }
+    if (Object.keys(fieldsToUpdate).length === 0) {
+      return res.status(400).json({ success: false, message: 'No valid fields provided' });
+    }
+    const user = await User.findByIdAndUpdate(req.user._id, fieldsToUpdate, {
+      new: true,
+      runValidators: true,
+    }).select('-password');
+    invalidateUser(req.user._id);
     res.status(200).json({ success: true, user });
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Server error', error: error.message });
+    res.status(500).json({ success: false, message: 'Server error' });
   }
 };
 
 // ========== FORGOT PASSWORD ==========
 exports.forgotPassword = async (req, res) => {
   try {
-    const { email } = req.body;
-    if (!email) return res.status(400).json({ success: false, message: 'Please provide email' });
+    const cleanEmail = normalizeEmail(req.body.email);
+    if (!cleanEmail || !isValidEmail(cleanEmail)) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid email' });
+    }
 
-    const user = await User.findOne({ email: email.toLowerCase() });
-    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+    const user = await User.findOne({ email: cleanEmail });
+    if (!user) {
+      // Uniform response avoids email enumeration
+      return res.status(200).json({
+        success: true,
+        message: 'If an account exists for this email, a reset code has been sent.',
+      });
+    }
 
     const otp = user.generateAuthOTP();
     await user.save({ validateBeforeSave: false });
 
-    // ✅ FIRE-AND-FORGET: Send password reset email
     sendEmailAsync({
       email: user.email,
       subject: '📚 Notes Marketplace - Password Reset Code',
       message: `Your password reset code is: ${otp}. It expires in 10 minutes.`,
-      html: generateResetEmailHTML(user.name, otp),
-      type: 'password_reset'
+      html: templates.passwordResetEmail(user.name, otp),
+      type: 'password_reset',
     });
 
-    res.status(200).json({ 
-      success: true, 
-      message: 'Check your email for password reset code!' 
+    res.status(200).json({
+      success: true,
+      message: 'If an account exists for this email, a reset code has been sent.',
     });
   } catch (error) {
-    console.error('Forgot password error:', error);
+    console.error('Forgot password error:', error.message);
     res.status(500).json({ success: false, message: 'Error processing request' });
   }
 };
@@ -306,16 +345,22 @@ exports.forgotPassword = async (req, res) => {
 // ========== RESET PASSWORD ==========
 exports.resetPassword = async (req, res) => {
   try {
-    const { email, otp, newPassword } = req.body;
-    if (!email || !otp || !newPassword) {
-      return res.status(400).json({ success: false, message: 'Please provide email, otp, and new password' });
+    const cleanEmail = normalizeEmail(req.body.email);
+    const cleanOtp = typeof req.body.otp === 'string' ? req.body.otp.trim() : '';
+    const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
+
+    if (!cleanEmail || !OTP_REGEX.test(cleanOtp) || !newPassword) {
+      return res.status(400).json({ success: false, message: 'Please provide email, 6-digit code, and new password' });
+    }
+    if (newPassword.length < 6) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
     }
 
-    const hashedOTP = crypto.createHash('sha256').update(otp).digest('hex');
+    const hashedOTP = crypto.createHash('sha256').update(cleanOtp).digest('hex');
     const user = await User.findOne({
-      email: email.toLowerCase(),
+      email: cleanEmail,
       otpCode: hashedOTP,
-      otpExpire: { $gt: Date.now() }
+      otpExpire: { $gt: Date.now() },
     });
 
     if (!user) return res.status(400).json({ success: false, message: 'Invalid or expired code' });
@@ -327,790 +372,286 @@ exports.resetPassword = async (req, res) => {
 
     res.status(200).json({ success: true, message: 'Password reset successfully. Please login.' });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('Reset password error:', error.message);
+    res.status(500).json({ success: false, message: 'Password reset failed' });
   }
 };
 
-// ========== VERIFY PHONE AUTH (FIREBASE) ==========
+// ========== VERIFY PHONE AUTH (Disabled safely until Firebase Admin is configured) ==========
 exports.verifyPhoneAuth = async (req, res) => {
-  try {
-    const { idToken, name, college, password } = req.body;
-
-    if (!idToken) {
-      return res.status(400).json({ success: false, message: 'Missing Firebase ID token' });
-    }
-
-    const admin = require('../utils/firebaseAdmin');
-    let decodedToken;
-    try {
-      // For local testing without a proper service account, we might bypass verifyIdToken 
-      // if it's too complex to set up right now. But let's assume it works or we mock it.
-      // If admin is not initialized with credentials, this will fail.
-      if (admin.apps && admin.apps.length > 0) {
-        decodedToken = await admin.auth().verifyIdToken(idToken);
-      } else {
-        // Mocking for development if admin isn't properly initialized
-        console.warn("⚠️ Firebase Admin not fully initialized. MOCKING verification for dev.");
-        // We will extract uid and phone_number from the JWT payload directly (unsafe for prod, fine for testing if admin fails)
-        const base64Url = idToken.split('.')[1];
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
-            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-        }).join(''));
-        decodedToken = JSON.parse(jsonPayload);
-      }
-      
-    } catch (error) {
-      console.error('Firebase token verification failed:', error);
-      // Fallback for testing: trust the client if it sends phone and uid in dev mode
-      if (process.env.NODE_ENV !== 'production' && req.body.testPhone) {
-        decodedToken = { uid: req.body.testUid || 'test_uid', phone_number: req.body.testPhone };
-      } else {
-        return res.status(401).json({ success: false, message: 'Invalid or expired phone verification token' });
-      }
-    }
-
-    const { uid, phone_number } = decodedToken;
-
-    if (!phone_number) {
-       return res.status(400).json({ success: false, message: 'No phone number associated with this token' });
-    }
-
-    let user = await User.findOne({ firebaseUid: uid });
-    
-    if (!user) {
-        user = await User.findOne({ phone: phone_number });
-    }
-
-    if (!user) {
-      // Register new user
-      if (!name || !password) {
-        return res.status(400).json({ success: false, message: 'Name and password required for registration' });
-      }
-
-      user = await User.create({
-        name,
-        phone: phone_number,
-        password,
-        college: college || '',
-        firebaseUid: uid,
-        isVerified: true // Phone is verified via Firebase
-      });
-
-      res.status(201).json({
-        success: true,
-        message: 'Account created successfully!',
-        token: generateToken(user._id),
-        user: { _id: user._id, name: user.name, phone: user.phone, college: user.college, role: user.role }
-      });
-    } else {
-      // Login existing user
-      // Optionally verify password here if you want them to enter it on login
-      // But usually phone auth IS the login. We'll just log them in.
-      if (!user.isVerified) {
-          user.isVerified = true;
-      }
-      if (!user.firebaseUid) {
-          user.firebaseUid = uid;
-      }
-      await user.save({ validateBeforeSave: false });
-
-      res.status(200).json({
-        success: true,
-        message: 'Logged in successfully',
-        token: generateToken(user._id),
-        user: { _id: user._id, name: user.name, phone: user.phone, college: user.college, role: user.role }
-      });
-    }
-  } catch (error) {
-    console.error('Phone auth error:', error);
-    res.status(500).json({ success: false, message: error.message });
-  }
+  return res.status(501).json({
+    success: false,
+    message: 'Firebase phone verification is not configured on this server. Please use email signup/login.',
+  });
 };
 
-// ========== PHONE REGISTER (No OTP, No Firebase) ==========
+// ========== PHONE REGISTER (No OTP) ==========
 exports.phoneRegister = async (req, res) => {
   try {
-    const { name, phone, college } = req.body;
+    const cleanName = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const rawPhone = typeof req.body.phone === 'string' ? req.body.phone : '';
+    const cleanCollege = typeof req.body.college === 'string' ? req.body.college.trim() : '';
 
-    if (!name || !phone) {
+    if (!cleanName || !rawPhone) {
       return res.status(400).json({ success: false, message: 'Name and phone number are required' });
     }
 
-    // ✅ Strict Indian phone validation
-    const cleanPhone = phone.replace(/[\s\-\(\)]/g, '').replace(/^\+91/, '');
-    const indianPhoneRegex = /^[6-9]\d{9}$/;
-    if (!indianPhoneRegex.test(cleanPhone)) {
+    let cleanPhone = rawPhone.replace(/\D/g, '');
+    if (cleanPhone.length === 12 && cleanPhone.startsWith('91')) cleanPhone = cleanPhone.slice(2);
+    else if (cleanPhone.length === 11 && cleanPhone.startsWith('0')) cleanPhone = cleanPhone.slice(1);
+
+    if (!INDIAN_PHONE_REGEX.test(cleanPhone)) {
       return res.status(400).json({ success: false, message: 'Please enter a valid 10-digit Indian mobile number' });
     }
 
-    // Find existing user by phone OR create new one
     let user = await User.findOne({ phone: cleanPhone });
 
     if (user) {
-      // Phone already exists - just log them in
-      console.log(`📱 Phone login: ${cleanPhone}`);
+      if (user.isBlocked) {
+        return res.status(403).json({ success: false, message: 'Your account has been blocked. Contact support.' });
+      }
+      // Prevent phone login shortcut into admin accounts
+      if (user.role === 'admin') {
+        return res.status(403).json({ success: false, message: 'Please login with email and password.' });
+      }
     } else {
-      // Create new user (no password needed for phone signup)
       user = new User({
-        name: name.trim(),
+        name: cleanName,
         phone: cleanPhone,
-        email: `${cleanPhone}@notesmarketplace.com`, // ✅ Dummy email to bypass MongoDB unique index error on live DB
-        college: college?.trim() || '',
-        isVerified: true // No verification needed
+        email: `${cleanPhone}@notesmarketplace.com`,
+        college: cleanCollege,
+        isVerified: true,
       });
       await user.save({ validateBeforeSave: false });
-      console.log(`✅ New phone user created: ${name} (${cleanPhone})`);
+      console.log(`✅ New phone user created: ${cleanName} (${cleanPhone})`);
     }
+
+    captureSessionMetadataAsync(user._id, req);
 
     res.status(200).json({
       success: true,
       message: 'Welcome!',
       token: generateToken(user._id),
-      user: {
-        _id: user._id,
-        name: user.name,
-        phone: user.phone,
-        college: user.college || '',
-        earnings: user.earnings || 0,
-        role: user.role || 'user'
-      }
+      user: sanitizeUser(user),
     });
   } catch (error) {
-    console.error('Phone register error:', error);
-    res.status(500).json({ success: false, message: error.message });
+    console.error('Phone register error:', error.message);
+    if (error.code === 11000) {
+      return res.status(400).json({ success: false, message: 'Account already exists with this phone number.' });
+    }
+    res.status(500).json({ success: false, message: 'Registration failed. Please try again.' });
   }
 };
 
 // ========== PHONE LOGIN ==========
 exports.phoneLogin = async (req, res) => {
   try {
-    const { phone } = req.body;
-
-    if (!phone) {
+    const rawPhone = typeof req.body.phone === 'string' ? req.body.phone : '';
+    if (!rawPhone) {
       return res.status(400).json({ success: false, message: 'Phone number is required' });
     }
 
-    const cleanPhone = phone.replace(/[\s\-\(\)]/g, '').replace(/^\+91/, '');
-    const indianPhoneRegex = /^[6-9]\d{9}$/;
-    if (!indianPhoneRegex.test(cleanPhone)) {
+    let cleanPhone = rawPhone.replace(/\D/g, '');
+    if (cleanPhone.length === 12 && cleanPhone.startsWith('91')) cleanPhone = cleanPhone.slice(2);
+    else if (cleanPhone.length === 11 && cleanPhone.startsWith('0')) cleanPhone = cleanPhone.slice(1);
+
+    if (!INDIAN_PHONE_REGEX.test(cleanPhone)) {
       return res.status(400).json({ success: false, message: 'Please enter a valid 10-digit Indian mobile number' });
     }
 
     const user = await User.findOne({ phone: cleanPhone });
-
     if (!user) {
       return res.status(404).json({ success: false, message: 'No account found with this phone number. Please register first.' });
     }
+    if (user.isBlocked) {
+      return res.status(403).json({ success: false, message: 'Your account has been blocked. Contact support.' });
+    }
+    if (user.role === 'admin') {
+      return res.status(403).json({ success: false, message: 'Please login with email and password.' });
+    }
 
-    console.log(`📱 Phone login successful: ${cleanPhone}`);
+    captureSessionMetadataAsync(user._id, req);
 
     res.status(200).json({
       success: true,
       message: 'Welcome back!',
       token: generateToken(user._id),
-      user: {
-        _id: user._id,
-        name: user.name,
-        phone: user.phone,
-        college: user.college || '',
-        earnings: user.earnings || 0,
-        role: user.role || 'user'
-      }
+      user: sanitizeUser(user),
     });
   } catch (error) {
-    console.error('Phone login error:', error);
-    res.status(500).json({ success: false, message: error.message });
+    console.error('Phone login error:', error.message);
+    res.status(500).json({ success: false, message: 'Login failed. Please try again.' });
   }
 };
 
-// ========== SILENT GUEST INIT (Zero-Knowledge Background Session) ==========
+// ========== SILENT GUEST INIT ==========
 exports.guestInit = async (req, res) => {
   try {
     const { name, college } = req.body || {};
-    const metadata = await getSessionMetadata(req);
+    const safeName = typeof name === 'string' && name.trim().length >= 2 ? name.trim().slice(0, 50) : 'Anonymous Student';
+    const safeCollege = typeof college === 'string' ? college.trim() : '';
 
-    const guestTokenNo = Math.floor(10000000 + Math.random() * 90000000).toString();
+    // Retry CSPRNG 8-digit guest token on rare E11000 collision
+    let guest = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const guestTokenNo = crypto.randomInt(10000000, 100000000).toString();
+      try {
+        guest = await User.create({
+          name: safeName,
+          college: safeCollege,
+          role: 'guest',
+          authProvider: 'guest',
+          isGuest: true,
+          isVerified: false,
+          guestTokenNo,
+          cart: [],
+          wishlist: [],
+          lastLogin: new Date(),
+          lastLoginMetadata: extractBasicMetadata(req),
+        });
+        break;
+      } catch (err) {
+        if (err.code !== 11000 || attempt === 4) throw err;
+      }
+    }
 
-    const guest = await User.create({
-      name: name && name.trim() ? name.trim() : 'Anonymous Student',
-      college: college && college.trim() ? college.trim() : '',
-      role: 'guest',
-      isGuest: true,
-      isVerified: false,
-      guestTokenNo,
-      cart: [],
-      wishlist: [],
-      lastLogin: new Date(),
-      lastLoginMetadata: metadata,
-    });
-
+    captureSessionMetadataAsync(guest._id, req);
     const token = generateToken(guest._id);
-    console.log(`👻 Silent guest session: ${guest._id} from ${metadata.location} (${metadata.browser})`);
 
     res.status(201).json({
       success: true,
       token,
-      guestTokenNo,
-      user: { _id: guest._id, name: guest.name, role: 'guest', isGuest: true, guestTokenNo }
+      guestTokenNo: guest.guestTokenNo,
+      user: sanitizeUser(guest),
     });
   } catch (error) {
-    console.error('Silent guest init error:', error);
+    console.error('Silent guest init error:', error.message);
     res.status(500).json({ success: false, message: 'Could not create guest session' });
   }
 };
 
-
 // ========== RESUME GUEST SESSION BY PASS TOKEN ==========
 exports.resumeGuestSession = async (req, res) => {
   try {
-    const { guestTokenNo } = req.body;
-
-    if (!guestTokenNo) {
+    const rawToken = typeof req.body.guestTokenNo === 'string' ? req.body.guestTokenNo : '';
+    if (!rawToken) {
       return res.status(400).json({ success: false, message: 'Guest Pass token is required' });
     }
 
-    // Normalize: trim whitespace
-    const normalizedToken = guestTokenNo.trim();
-
-    // Validate format: 8-digit number
-    const tokenRegex = /^\d{8}$/;
-    if (!tokenRegex.test(normalizedToken)) {
+    const normalizedToken = rawToken.replace(/\D/g, '');
+    if (!/^\d{8}$/.test(normalizedToken)) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid Guest Code format. It should be an 8-digit number.'
+        message: 'Invalid Guest Code format. It should be an 8-digit number.',
       });
     }
 
     const guest = await User.findOne({ guestTokenNo: normalizedToken, isGuest: true });
-
     if (!guest) {
       return res.status(404).json({
         success: false,
-        message: 'Guest Pass not found or already converted to a permanent account.'
+        message: 'Guest Pass not found or already converted to a permanent account.',
       });
     }
+    if (guest.isBlocked) {
+      return res.status(403).json({ success: false, message: 'This session has been blocked.' });
+    }
 
-    const token = generateToken(guest._id);
-
-    console.log(`🔁 Guest session resumed: ${normalizedToken}`);
+    captureSessionMetadataAsync(guest._id, req);
 
     res.status(200).json({
       success: true,
       message: `Welcome back! Session restored for ${normalizedToken}`,
-      token,
+      token: generateToken(guest._id),
       user: {
-        _id: guest._id,
-        name: guest.name,
-        role: 'guest',
-        isGuest: true,
-        guestTokenNo: guest.guestTokenNo,
+        ...sanitizeUser(guest),
         cart: guest.cart,
         wishlist: guest.wishlist,
-      }
+      },
     });
   } catch (error) {
-    console.error('Resume guest error:', error);
+    console.error('Resume guest error:', error.message);
     res.status(500).json({ success: false, message: 'Could not resume guest session' });
   }
 };
+
+// ========== CONVERT GUEST TO PERMANENT USER ==========
 exports.convertGuestToUser = async (req, res) => {
   try {
-    const { guestId, name, email, password, college } = req.body;
+    const { guestId } = req.body;
+    const cleanName = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const cleanEmail = normalizeEmail(req.body.email);
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const cleanCollege = typeof req.body.college === 'string' ? req.body.college.trim() : '';
 
-    if (!guestId || !name || !email || !password) {
+    if (!guestId || !cleanName || !cleanEmail || !password) {
       return res.status(400).json({ success: false, message: 'All fields are required' });
     }
+    if (!isValidObjectId(guestId)) {
+      return res.status(400).json({ success: false, message: 'Invalid guest session ID' });
+    }
+    if (!isValidEmail(cleanEmail)) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid email address' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
+    }
 
-    // 1. Guard: email must be unique among real (non-guest) accounts
-    const existingEmail = await User.findOne({ email: email.toLowerCase(), isGuest: false });
+    // Verify caller owns this guest session when a Bearer token is supplied
+    if (req.headers.authorization?.startsWith('Bearer ')) {
+      try {
+        const decoded = jwt.verify(req.headers.authorization.split(' ')[1], JWT_SECRET);
+        if (String(decoded.id) !== String(guestId)) {
+          return res.status(403).json({ success: false, message: 'Cannot convert a different guest session' });
+        }
+      } catch {
+        return res.status(401).json({ success: false, message: 'Invalid session token' });
+      }
+    } else {
+      return res.status(401).json({ success: false, message: 'Active guest session token required' });
+    }
+
+    const existingEmail = await User.findOne({ email: cleanEmail, isGuest: false });
     if (existingEmail) {
       return res.status(400).json({ success: false, message: 'An account with this email already exists. Please login.' });
     }
 
-    // 2. Find the guest document — it already has cart, wishlist, etc.
     const guest = await User.findOne({ _id: guestId, isGuest: true });
     if (!guest) {
-      // Guest may have already been converted or ID is wrong — fall back to normal register
       return res.status(404).json({ success: false, message: 'Guest session not found. Please register normally.' });
     }
 
-    // 3. Hash password manually (we use findByIdAndUpdate, not .save(), to skip pre-save hook re-hash)
-    const bcrypt = require('bcryptjs');
-    const hashedPassword = await bcrypt.hash(password, 10);
+    // Upgrade in-place using .save() so schema validators + bcrypt pre-save hook run cleanly
+    guest.name = cleanName;
+    guest.email = cleanEmail;
+    guest.password = password;
+    guest.college = cleanCollege;
+    guest.role = 'user';
+    guest.authProvider = 'standard';
+    guest.isGuest = false;
+    guest.isVerified = false;
+    guest.guestTokenNo = undefined;
 
-    // 4. Upgrade the guest document IN-PLACE (cart/wishlist/activity preserved)
-    const upgradedUser = await User.findByIdAndUpdate(
-      guestId,
-      {
-        $set: {
-          name: name.trim(),
-          email: email.trim().toLowerCase(),
-          password: hashedPassword,
-          college: college?.trim() || '',
-          role: 'user',
-          isGuest: false,
-          isVerified: false, // will go through OTP flow
-        },
-        $unset: { guestTokenNo: 1 }
-      },
-      { new: true, runValidators: false }
-    );
+    const otp = guest.generateAuthOTP();
+    await guest.save();
 
-    // 5. Generate OTP for email verification
-    const otp = upgradedUser.generateAuthOTP();
-    await upgradedUser.save({ validateBeforeSave: false });
-
-    // 6. Send verification email (fire-and-forget)
     sendEmailAsync({
-      email: upgradedUser.email,
+      email: guest.email,
       subject: '📚 Notes Marketplace - Verify Your New Account',
-      html: generateOTPEmailHTML(upgradedUser.name, otp),
-      type: 'otp'
+      html: templates.otpEmail(guest.name, otp),
+      type: 'otp',
     });
-
-    console.log(`✅ Guest ${guestId} converted to user: ${email}`);
 
     res.status(200).json({
       success: true,
       message: 'Account created! Check your email for verification code.',
-      email: upgradedUser.email,
+      email: guest.email,
     });
   } catch (error) {
-    console.error('Guest conversion error:', error);
-    res.status(500).json({ success: false, message: error.message });
+    console.error('Guest conversion error:', error.message);
+    if (error.code === 11000) {
+      return res.status(400).json({ success: false, message: 'An account with this email already exists.' });
+    }
+    res.status(500).json({ success: false, message: 'Account upgrade failed. Please try again.' });
   }
 };
-
-// ========== GOOGLE ONE-TAP SIGN-IN / SIGN-UP ==========
-// Edge cases handled:
-//  1. Guest cart absorption — orphan guest cart merged into real account, guest doc deleted
-//  2. Account linking collision — standard email → Google link is silent, no duplicate
-//  3. (Rate limiting handled on the route layer via express-rate-limit)
-//  4. Unverified/private email guard — rejected at entry
-exports.googleOneTapLogin = async (req, res) => {
-  const { credential, guestId } = req.body;
-
-  if (!credential) {
-    return res.status(400).json({ success: false, message: 'Google credential missing.' });
-  }
-  if (!process.env.GOOGLE_CLIENT_ID) {
-    return res.status(500).json({ success: false, message: 'GOOGLE_CLIENT_ID not configured on server.' });
-  }
-
-  try {
-    // ── Step 1: Verify token server-side (never trust client payload) ───────────
-    const ticket = await googleClient.verifyIdToken({
-      idToken: credential,
-      audience: process.env.GOOGLE_CLIENT_ID,
-    });
-    const { email, name, picture, email_verified } = ticket.getPayload();
-
-    // ── Fix #4: Reject masked / unverified social emails immediately ─────────────
-    if (!email || email_verified === false) {
-      return res.status(400).json({
-        success: false,
-        message: 'Google account email is unverified or private. Please use standard registration.',
-      });
-    }
-
-    // ── Step 2: Resolve the permanent account (upsert logic) ────────────────────
-    let user = await User.findOne({ email });
-    let isNewUser = false;
-
-    if (!user) {
-      // ── Path A: No existing account → try to upgrade the active guest session ──
-      if (guestId) {
-        user = await User.findByIdAndUpdate(
-          guestId,
-          {
-            $set: {
-              name,
-              email,
-              avatar: picture,
-              authProvider: 'google',
-              isEmailVerified: true,
-              isVerified: true,
-              role: 'user',
-              isGuest: false,
-            },
-          },
-          { new: true }
-        );
-        // Guest document itself IS the permanent account now — no merge needed
-      }
-
-      // ── Path B: No guest session → create a fresh account ───────────────────
-      if (!user) {
-        user = await User.create({
-          name,
-          email,
-          avatar: picture,
-          authProvider: 'google',
-          isEmailVerified: true,
-          isVerified: true,
-          role: 'user',
-          cart: [],
-          wishlist: [],
-        });
-        isNewUser = true;
-
-        // ── Fix #1 (new user branch): merge orphan guest cart if guestId provided ─
-        if (guestId) {
-          const ghost = await User.findById(guestId);
-          if (ghost?.cart?.length) {
-            await User.findByIdAndUpdate(user._id, {
-              $addToSet: { cart: { $each: ghost.cart } },
-            });
-          }
-          // Clean up orphan guest document regardless of cart state
-          await User.findByIdAndDelete(guestId).catch(() => {});
-        }
-      }
-    } else {
-      // ── Path C: Account already exists (same email) ──────────────────────────
-      // Fix #2: silent link — no collision error, just upgrade the provider fields
-      const needsSave =
-        user.authProvider === 'standard' ||
-        !user.isEmailVerified ||
-        !user.isVerified ||
-        (!user.avatar && picture);
-
-      if (needsSave) {
-        user.authProvider = 'google';
-        user.isEmailVerified = true;
-        user.isVerified = true;
-        if (!user.avatar && picture) user.avatar = picture;
-        await user.save();
-      }
-
-      // ── Fix #1 (returning user branch): still merge guest cart if present ────
-      if (guestId && String(guestId) !== String(user._id)) {
-        const ghost = await User.findById(guestId);
-        if (ghost?.cart?.length) {
-          await User.findByIdAndUpdate(user._id, {
-            $addToSet: { cart: { $each: ghost.cart } },
-          });
-        }
-        // Remove the orphan ghost document
-        await User.findByIdAndDelete(guestId).catch(() => {});
-      }
-    }
-
-    // ── Step 3: Capture session metadata (non-blocking) ─────────────────────────
-    const metadata = await getSessionMetadata(req);
-    User.findByIdAndUpdate(user._id, {
-      lastLogin: new Date(),
-      lastLoginMetadata: metadata,
-    }).catch(() => {});
-
-    const token = generateToken(user._id);
-    console.log(`🔑 Google One-Tap ${isNewUser ? 'SIGNUP' : 'LOGIN'}: ${email} | cart merged from guest: ${guestId || 'none'}`);
-
-    res.status(200).json({
-      success: true,
-      isNewUser,
-      token,
-      user: {
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        avatar: user.avatar,
-        role: user.role,
-        authProvider: user.authProvider,
-        isEmailVerified: user.isEmailVerified,
-      },
-    });
-  } catch (err) {
-    console.error('Google One-Tap error:', err.message);
-    res.status(400).json({ success: false, message: 'Google verification failed. Please try again.' });
-  }
-};
-
-// ========== APPLE ONE-TAP LOGIN ==========
-exports.appleLogin = async (req, res) => {
-  const { identityToken, user, guestId } = req.body;
-
-  if (!identityToken) {
-    return res.status(400).json({ success: false, message: 'Apple identity token missing.' });
-  }
-
-  try {
-    // ── Step 1: Decode and verify Apple token (JWT format) ───────────────────
-    // Note: In production, verify the signature using Apple's public keys
-    // For MVP, we trust the token from secure client-side Apple SDK
-    const decoded = jwt.decode(identityToken, { complete: true });
-    if (!decoded) {
-      return res.status(400).json({ success: false, message: 'Invalid Apple token format.' });
-    }
-
-    const { email, email_verified, sub: appleId } = decoded.payload;
-
-    if (!email || !email_verified) {
-      return res.status(400).json({
-        success: false,
-        message: 'Apple account email is unverified. Please verify your email with Apple.',
-      });
-    }
-
-    // ── Step 2: Extract name from user object (passed first time only) ────────
-    let name = user?.name?.firstName || 'Apple User';
-    if (user?.name?.lastName) {
-      name += ` ${user.name.lastName}`;
-    }
-
-    // ── Step 3: Upsert user document ───────────────────────────────────────
-    let userDoc = await User.findOne({ email });
-    let isNewUser = false;
-
-    if (!userDoc) {
-      // Path A: New account - upgrade guest if available
-      if (guestId) {
-        userDoc = await User.findByIdAndUpdate(
-          guestId,
-          {
-            $set: {
-              name,
-              email,
-              authProvider: 'apple',
-              isEmailVerified: true,
-              isVerified: true,
-              role: 'user',
-              isGuest: false,
-            },
-          },
-          { new: true }
-        );
-      }
-
-      // Path B: No guest - create fresh account
-      if (!userDoc) {
-        userDoc = await User.create({
-          name,
-          email,
-          authProvider: 'apple',
-          isEmailVerified: true,
-          isVerified: true,
-          role: 'user',
-          cart: [],
-          wishlist: [],
-        });
-        isNewUser = true;
-
-        // Merge guest cart if available
-        if (guestId) {
-          const ghost = await User.findById(guestId);
-          if (ghost?.cart?.length) {
-            await User.findByIdAndUpdate(userDoc._id, {
-              $addToSet: { cart: { $each: ghost.cart } },
-            });
-          }
-          await User.findByIdAndDelete(guestId).catch(() => {});
-        }
-      }
-    } else {
-      // Path C: Existing account - silently upgrade provider
-      const needsSave = userDoc.authProvider !== 'apple' || !userDoc.isEmailVerified;
-      if (needsSave) {
-        userDoc.authProvider = 'apple';
-        userDoc.isEmailVerified = true;
-        userDoc.isVerified = true;
-        await userDoc.save();
-      }
-
-      // Merge guest cart if present
-      if (guestId && String(guestId) !== String(userDoc._id)) {
-        const ghost = await User.findById(guestId);
-        if (ghost?.cart?.length) {
-          await User.findByIdAndUpdate(userDoc._id, {
-            $addToSet: { cart: { $each: ghost.cart } },
-          });
-        }
-        await User.findByIdAndDelete(guestId).catch(() => {});
-      }
-    }
-
-    // ── Step 4: Capture session metadata ───────────────────────────────────
-    const metadata = await getSessionMetadata(req);
-    User.findByIdAndUpdate(userDoc._id, {
-      lastLogin: new Date(),
-      lastLoginMetadata: metadata,
-    }).catch(() => {});
-
-    const token = generateToken(userDoc._id);
-    console.log(`🍎 Apple ${isNewUser ? 'SIGNUP' : 'LOGIN'}: ${email}`);
-
-    res.status(200).json({
-      success: true,
-      isNewUser,
-      token,
-      user: {
-        _id: userDoc._id,
-        name: userDoc.name,
-        email: userDoc.email,
-        avatar: userDoc.avatar,
-        role: userDoc.role,
-        authProvider: userDoc.authProvider,
-        isEmailVerified: userDoc.isEmailVerified,
-      },
-    });
-  } catch (err) {
-    console.error('Apple login error:', err.message);
-    res.status(400).json({ success: false, message: 'Apple authentication failed. Please try again.' });
-  }
-};
-
-// ========== GITHUB OAUTH CALLBACK ==========
-exports.githubCallback = async (req, res) => {
-  const { code, guestId } = req.body;
-
-  if (!code) {
-    return res.status(400).json({ success: false, message: 'GitHub authorization code missing.' });
-  }
-
-  if (!process.env.GITHUB_CLIENT_ID || !process.env.GITHUB_CLIENT_SECRET) {
-    return res.status(500).json({ success: false, message: 'GitHub OAuth not configured on server.' });
-  }
-
-  try {
-    // ── Step 1: Exchange authorization code for access token ──────────────────
-    const tokenResponse = await axios.post(
-      'https://github.com/login/oauth/access_token',
-      {
-        client_id: process.env.GITHUB_CLIENT_ID,
-        client_secret: process.env.GITHUB_CLIENT_SECRET,
-        code,
-      },
-      {
-        headers: { Accept: 'application/json' },
-      }
-    );
-
-    if (tokenResponse.data.error) {
-      return res.status(400).json({ success: false, message: 'GitHub authorization failed.' });
-    }
-
-    const accessToken = tokenResponse.data.access_token;
-
-    // ── Step 2: Fetch user profile from GitHub API ──────────────────────────
-    const userResponse = await axios.get('https://api.github.com/user', {
-      headers: { Authorization: `token ${accessToken}` },
-    });
-
-    const { email: githubEmail, name: githubName, avatar_url, id: githubId } = userResponse.data;
-
-    if (!githubEmail) {
-      return res.status(400).json({
-        success: false,
-        message: 'GitHub account does not have a public email. Please set one in GitHub settings.',
-      });
-    }
-
-    // ── Step 3: Upsert user document ───────────────────────────────────────
-    let userDoc = await User.findOne({ email: githubEmail });
-    let isNewUser = false;
-
-    if (!userDoc) {
-      // Path A: New account - upgrade guest if available
-      if (guestId) {
-        userDoc = await User.findByIdAndUpdate(
-          guestId,
-          {
-            $set: {
-              name: githubName || 'GitHub User',
-              email: githubEmail,
-              avatar: avatar_url,
-              authProvider: 'github',
-              isEmailVerified: true,
-              isVerified: true,
-              role: 'user',
-              isGuest: false,
-            },
-          },
-          { new: true }
-        );
-      }
-
-      // Path B: No guest - create fresh account
-      if (!userDoc) {
-        userDoc = await User.create({
-          name: githubName || 'GitHub User',
-          email: githubEmail,
-          avatar: avatar_url,
-          authProvider: 'github',
-          isEmailVerified: true,
-          isVerified: true,
-          role: 'user',
-          cart: [],
-          wishlist: [],
-        });
-        isNewUser = true;
-
-        // Merge guest cart if available
-        if (guestId) {
-          const ghost = await User.findById(guestId);
-          if (ghost?.cart?.length) {
-            await User.findByIdAndUpdate(userDoc._id, {
-              $addToSet: { cart: { $each: ghost.cart } },
-            });
-          }
-          await User.findByIdAndDelete(guestId).catch(() => {});
-        }
-      }
-    } else {
-      // Path C: Existing account - silently upgrade provider
-      const needsSave =
-        userDoc.authProvider !== 'github' ||
-        !userDoc.isEmailVerified ||
-        (!userDoc.avatar && avatar_url);
-
-      if (needsSave) {
-        userDoc.authProvider = 'github';
-        userDoc.isEmailVerified = true;
-        userDoc.isVerified = true;
-        if (!userDoc.avatar && avatar_url) userDoc.avatar = avatar_url;
-        await userDoc.save();
-      }
-
-      // Merge guest cart if present
-      if (guestId && String(guestId) !== String(userDoc._id)) {
-        const ghost = await User.findById(guestId);
-        if (ghost?.cart?.length) {
-          await User.findByIdAndUpdate(userDoc._id, {
-            $addToSet: { cart: { $each: ghost.cart } },
-          });
-        }
-        await User.findByIdAndDelete(guestId).catch(() => {});
-      }
-    }
-
-    // ── Step 4: Capture session metadata ───────────────────────────────────
-    const metadata = await getSessionMetadata(req);
-    User.findByIdAndUpdate(userDoc._id, {
-      lastLogin: new Date(),
-      lastLoginMetadata: metadata,
-    }).catch(() => {});
-
-    const token = generateToken(userDoc._id);
-    console.log(`🐙 GitHub ${isNewUser ? 'SIGNUP' : 'LOGIN'}: ${githubEmail}`);
-
-    res.status(200).json({
-      success: true,
-      isNewUser,
-      token,
-      user: {
-        _id: userDoc._id,
-        name: userDoc.name,
-        email: userDoc.email,
-        avatar: userDoc.avatar,
-        role: userDoc.role,
-        authProvider: userDoc.authProvider,
-        isEmailVerified: userDoc.isEmailVerified,
-      },
-    });
-  } catch (err) {
-    console.error('GitHub callback error:', err.message);
-    res.status(400).json({ success: false, message: 'GitHub authentication failed. Please try again.' });
-  }
-};
-

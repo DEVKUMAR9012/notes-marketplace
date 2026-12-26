@@ -48,6 +48,7 @@ const SupportTab = () => {
     if (!replyText.trim()) return;
     try {
       await API.post(`/admin/contacts/${replyModal._id}/reply`, { message: replyText });
+      setContacts(prev => prev.map(c => c._id === replyModal._id ? { ...c, replied: true } : c));
       showToast('Reply sent successfully');
       setReplyModal(null);
       setReplyText('');

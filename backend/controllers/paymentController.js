@@ -4,14 +4,32 @@ const Note = require('../models/Note');
 const User = require('../models/User');
 const Bundle = require('../models/Bundle');
 const Order = require('../models/Order');
+const Transaction = require('../models/Transaction');
 const Withdrawal = require('../models/Withdrawal');
+const PendingPayment = require('../models/PendingPayment');
+const Setting = require('../models/Setting');
 const sendEmail = require('../utils/sendEmail');
 const templates = require('../utils/emailTemplates');
+const { isValidObjectId } = require('../utils/validators');
 
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_SECRET,
-});
+const UPI_REGEX = /^[\w.\-_]{2,256}@[a-zA-Z]{2,64}$/;
+
+const getRazorpayClient = () => {
+  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_SECRET) {
+    throw new Error('Razorpay credentials are not configured on server');
+  }
+  return new Razorpay({
+    key_id: process.env.RAZORPAY_KEY_ID,
+    key_secret: process.env.RAZORPAY_SECRET,
+  });
+};
+
+const timingSafeEqualHex = (a, b) => {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+};
 
 // ── Create Razorpay Order ──────────────────────────────────────────────────────
 exports.createOrder = async (req, res) => {
@@ -22,51 +40,69 @@ exports.createOrder = async (req, res) => {
     let itemsToProcess = [];
     let title = '';
     let amount = 0;
+    let checkoutType = 'single';
+    let validBundleId = null;
 
-    // Determine checkout type
     if (bundleId) {
+      if (!isValidObjectId(bundleId)) return res.status(400).json({ message: 'Invalid bundleId' });
       const bundle = await Bundle.findById(bundleId);
       if (!bundle) return res.status(404).json({ message: 'Bundle not found' });
-      itemsToProcess = bundle.notes;
-      amount = bundle.price;
+      itemsToProcess = [...new Set(bundle.notes.map(String))];
+      amount = Number(bundle.price);
       title = `Bundle: ${bundle.title}`;
-    } else if (noteIds && Array.isArray(noteIds)) {
-      const notes = await Note.find({ _id: { $in: noteIds } });
+      checkoutType = 'bundle';
+      validBundleId = bundle._id;
+    } else if (Array.isArray(noteIds) && noteIds.length > 0) {
+      const uniqueIds = [...new Set(noteIds.map(String).filter(isValidObjectId))];
+      if (!uniqueIds.length) return res.status(400).json({ message: 'No valid noteIds provided' });
+      const notes = await Note.find({ _id: { $in: uniqueIds } });
       if (!notes.length) return res.status(404).json({ message: 'Notes not found' });
-      itemsToProcess = notes.map(n => n._id);
-      amount = notes.reduce((sum, n) => sum + n.price, 0);
+      itemsToProcess = notes.map((n) => n._id);
+      amount = notes.reduce((sum, n) => sum + Math.max(0, Number(n.price) || 0), 0);
       title = `Cart Checkout (${notes.length} items)`;
+      checkoutType = 'cart';
     } else if (noteId) {
+      if (!isValidObjectId(noteId)) return res.status(400).json({ message: 'Invalid noteId' });
       const note = await Note.findById(noteId);
       if (!note) return res.status(404).json({ message: 'Note not found' });
       itemsToProcess = [note._id];
-      amount = note.price;
+      amount = Math.max(0, Number(note.price) || 0);
       title = note.title;
+      checkoutType = 'single';
     } else {
       return res.status(400).json({ message: 'Please provide noteId, noteIds, or bundleId' });
     }
 
-    if (amount === 0) {
+    if (!Number.isFinite(amount) || amount <= 0) {
       return res.status(400).json({ message: 'Total amount is free' });
     }
 
+    const razorpay = getRazorpayClient();
+    const amountPaise = Math.round(amount * 100);
     const options = {
-      amount: amount * 100,
+      amount: amountPaise,
       currency: 'INR',
       receipt: `r_${userId.toString().slice(-8)}_${Date.now().toString(36)}`,
       notes: {
         userId: userId.toString(),
-        checkoutType: bundleId ? 'bundle' : noteIds ? 'cart' : 'single',
-        entityIds: itemsToProcess.join(','),
-        amount
+        checkoutType,
+        itemCount: String(itemsToProcess.length),
+        amount: String(amount),
       },
     };
-    
-    if (options.notes.entityIds.length > 250) {
-       options.notes.entityIds = "multiple_limit_hit";
-    }
 
     const order = await razorpay.orders.create(options);
+
+    // Persist trusted server-side intent so verifyPayment NEVER trusts client processedIds
+    await PendingPayment.create({
+      razorpayOrderId: order.id,
+      buyer: userId,
+      checkoutType,
+      noteIds: itemsToProcess,
+      bundleId: validBundleId,
+      expectedAmount: amount,
+      status: 'pending',
+    });
 
     res.json({
       orderId: order.id,
@@ -74,10 +110,10 @@ exports.createOrder = async (req, res) => {
       currency: order.currency,
       key: process.env.RAZORPAY_KEY_ID,
       title,
-      processedIds: itemsToProcess
+      processedIds: itemsToProcess,
     });
   } catch (err) {
-    console.error('Create order error:', err);
+    console.error('Create order error:', err.message);
     res.status(500).json({ message: 'Payment initiation failed' });
   }
 };
@@ -85,11 +121,14 @@ exports.createOrder = async (req, res) => {
 // ── Verify Payment & Unlock Note(s) ──────────────────────────────────────────────
 exports.verifyPayment = async (req, res) => {
   try {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature, processedIds } = req.body;
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
     const userId = req.user._id;
 
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !processedIds || !processedIds.length) {
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
       return res.status(400).json({ message: 'Missing payment details' });
+    }
+    if (!process.env.RAZORPAY_SECRET) {
+      return res.status(500).json({ message: 'Payment configuration error' });
     }
 
     const body = `${razorpay_order_id}|${razorpay_payment_id}`;
@@ -98,41 +137,59 @@ exports.verifyPayment = async (req, res) => {
       .update(body)
       .digest('hex');
 
-    if (expectedSignature !== razorpay_signature) {
+    if (!timingSafeEqualHex(expectedSignature, razorpay_signature)) {
       return res.status(400).json({ message: 'Payment verification failed' });
     }
 
-    const existingOrder = await Order.findOne({ razorpayOrderId: razorpay_order_id });
-    if (existingOrder) {
-      const notes = await Note.find({ _id: { $in: processedIds } });
-      const pdfUrls = notes.map(n => n.pdfUrl);
+    // Look up trusted server-side payment intent
+    const pending = await PendingPayment.findOne({ razorpayOrderId: razorpay_order_id });
+    if (!pending) {
+      return res.status(404).json({ message: 'Payment order record not found. Contact support.' });
+    }
+    if (String(pending.buyer) !== String(userId)) {
+      return res.status(403).json({ message: 'Order does not belong to this user' });
+    }
+
+    // Atomic transition from pending -> verified to prevent concurrent double-crediting
+    const claimed = await PendingPayment.findOneAndUpdate(
+      { _id: pending._id, status: 'pending' },
+      { $set: { status: 'verified' } },
+      { new: true }
+    );
+
+    const noteIds = pending.noteIds;
+    const notes = await Note.find({ _id: { $in: noteIds } });
+    if (!notes.length) return res.status(404).json({ message: 'Notes not found' });
+
+    if (!claimed) {
+      const pdfUrls = notes.map((n) => n.pdfUrl);
       return res.json({
         success: true,
         message: 'Payment already verified',
         pdfUrls,
-        pdfUrl: pdfUrls[0] || null
+        pdfUrl: pdfUrls[0] || null,
       });
     }
 
-    const notes = await Note.find({ _id: { $in: processedIds } });
-    if (!notes.length) return res.status(404).json({ message: 'Notes not found' });
+    const settings = await Setting.findOne().select('platformFee').lean();
+    const feePercent = settings?.platformFee ?? 10;
 
-    // Retrieve buyer info for email and order records
     const buyer = await User.findById(userId).select('name email _id');
-    let pdfUrls = [];
-    
+    const pdfUrls = [];
+
     for (const note of notes) {
-      if (note.purchasedBy && note.purchasedBy.some(id => id.toString() === userId.toString())) {
-        pdfUrls.push(note.pdfUrl);
+      pdfUrls.push(note.pdfUrl);
+      if (note.purchasedBy?.some((id) => id.toString() === userId.toString())) {
         continue;
       }
-      
-      const platformFee = Math.round(note.price * 0.1);
-      const sellerEarning = note.price - platformFee;
+
+      const grossAmount = Number(note.price) || 0;
+      const platformFee = Math.round(grossAmount * (feePercent / 100));
+      const sellerEarning = Math.max(0, grossAmount - platformFee);
 
       await Note.findByIdAndUpdate(note._id, {
         $addToSet: { purchasedBy: userId },
-        $inc: { downloads: 1, totalEarnings: note.price }
+        $inc: { downloads: 1, totalEarnings: grossAmount },
       });
 
       await User.findByIdAndUpdate(userId, {
@@ -142,11 +199,11 @@ exports.verifyPayment = async (req, res) => {
         $push: {
           transactions: {
             type: 'debit',
-            amount: note.price,
+            amount: grossAmount,
             description: `Purchased: ${note.title}`,
             noteId: note._id,
-          }
-        }
+          },
+        },
       });
 
       const sellerUser = await User.findByIdAndUpdate(
@@ -159,46 +216,74 @@ exports.verifyPayment = async (req, res) => {
               amount: sellerEarning,
               description: `Sale: ${note.title}`,
               noteId: note._id,
-            }
-          }
+            },
+          },
         },
         { new: true }
       ).select('name');
 
-      // ── Create persistent Order record ─────────────────────────────────────
-      try {
-        await Order.create({
-          buyer: userId,
-          seller: note.uploadedBy,
-          note: note._id,
-          amount: note.price,
-          platformFee,
-          sellerEarning,
-          razorpayOrderId: razorpay_order_id,
-          razorpayPaymentId: razorpay_payment_id,
-          status: 'paid',
-          noteTitle: note.title,
-          buyerName: buyer?.name || '',
-          sellerName: sellerUser?.name || ''
-        });
-      } catch (orderErr) {
-        console.error('Order creation error:', orderErr);
-      }
-      
-      pdfUrls.push(note.pdfUrl);
+      await Order.findOneAndUpdate(
+        { razorpayOrderId: razorpay_order_id, note: note._id },
+        {
+          $setOnInsert: {
+            buyer: userId,
+            seller: note.uploadedBy,
+            note: note._id,
+            amount: grossAmount,
+            platformFee,
+            sellerEarning,
+            platformFeePercent: feePercent,
+            razorpayOrderId: razorpay_order_id,
+            razorpayPaymentId: razorpay_payment_id,
+            status: 'paid',
+            noteTitle: note.title,
+            buyerName: buyer?.name || '',
+            sellerName: sellerUser?.name || '',
+          },
+        },
+        { upsert: true }
+      );
+
+      // Unified Transaction records for Admin Financials tab
+      await Transaction.insertMany([
+        {
+          user: userId,
+          userName: buyer?.name || '',
+          amount: grossAmount,
+          type: 'debit',
+          description: `Purchased: ${note.title}`,
+          status: 'completed',
+          paymentId: razorpay_payment_id,
+        },
+        {
+          user: note.uploadedBy,
+          userName: sellerUser?.name || '',
+          amount: sellerEarning,
+          type: 'credit',
+          description: `Sale: ${note.title}`,
+          status: 'completed',
+          paymentId: razorpay_payment_id,
+        },
+      ]).catch((txErr) => console.error('Transaction log error:', txErr.message));
     }
 
-    // ✅ Send purchase receipt emails (fire-and-forget)
-    if (buyer) {
-      const totalAmount = notes.reduce((sum, n) => sum + n.price, 0);
-      const titleSummary = notes.length === 1
-        ? notes[0].title
-        : `${notes.length} Notes (Cart Checkout)`;
+    if (pending.bundleId) {
+      await Bundle.findByIdAndUpdate(pending.bundleId, { $addToSet: { purchasedBy: userId } });
+    }
+
+    if (buyer?.email) {
+      const titleSummary = notes.length === 1 ? notes[0].title : `${notes.length} Notes (Cart Checkout)`;
       sendEmail({
         email: buyer.email,
         subject: `✅ Purchase Confirmed - ${titleSummary}`,
-        html: templates.purchaseEmail(buyer.name, buyer._id.toString(), titleSummary, totalAmount, notes[0]._id.toString()),
-        type: 'purchase'
+        html: templates.purchaseEmail(
+          buyer.name,
+          buyer._id.toString(),
+          titleSummary,
+          pending.expectedAmount,
+          notes[0]._id.toString()
+        ),
+        type: 'purchase',
       }).catch(() => {});
     }
 
@@ -206,10 +291,10 @@ exports.verifyPayment = async (req, res) => {
       success: true,
       message: 'Payment verified',
       pdfUrls,
-      pdfUrl: pdfUrls[0] || null
+      pdfUrl: pdfUrls[0] || null,
     });
   } catch (err) {
-    console.error('Verify payment error:', err);
+    console.error('Verify payment error:', err.message);
     res.status(500).json({ message: 'Payment verification error' });
   }
 };
@@ -218,17 +303,23 @@ exports.verifyPayment = async (req, res) => {
 exports.getPurchaseStatus = async (req, res) => {
   try {
     const { noteId } = req.params;
-    const userId = req.user._id;
+    if (!isValidObjectId(noteId)) return res.status(400).json({ message: 'Invalid note ID' });
+    const userId = req.user._id.toString();
 
-    const note = await Note.findById(noteId).select('purchasedBy price pdfUrl title');
-    if (!note) {
-      return res.status(404).json({ message: 'Note not found' });
-    }
+    const note = await Note.findById(noteId).select('purchasedBy price pdfUrl title uploadedBy');
+    if (!note) return res.status(404).json({ message: 'Note not found' });
 
-    const isPurchased = note.price === 0 || note.purchasedBy?.includes(userId);
+    const isOwner = note.uploadedBy?.toString() === userId;
+    const isAdmin = req.user.role === 'admin';
+    const isPurchased =
+      note.price === 0 ||
+      isOwner ||
+      isAdmin ||
+      Boolean(note.purchasedBy?.some((id) => id.toString() === userId));
+
     res.json({ isPurchased, pdfUrl: isPurchased ? note.pdfUrl : null });
   } catch (err) {
-    console.error('Get purchase status error:', err);
+    console.error('Get purchase status error:', err.message);
     res.status(500).json({ message: 'Server error' });
   }
 };
@@ -239,11 +330,11 @@ exports.getMyOrders = async (req, res) => {
     const orders = await Order.find({ buyer: req.user._id, status: 'paid' })
       .populate('note', 'title subject course branch price pdfUrl previewImage')
       .populate('seller', 'name avatar')
-      .sort({ createdAt: -1 });
-
+      .sort({ createdAt: -1 })
+      .lean();
     res.json({ success: true, orders });
   } catch (err) {
-    console.error('Get my orders error:', err);
+    console.error('Get my orders error:', err.message);
     res.status(500).json({ success: false, message: 'Failed to fetch your orders' });
   }
 };
@@ -252,33 +343,34 @@ exports.getMyOrders = async (req, res) => {
 exports.withdrawRequest = async (req, res) => {
   try {
     const userId = req.user._id;
-    const { amount, upiId } = req.body;
+    const withdrawAmount = Number(req.body.amount);
+    const cleanUpi = typeof req.body.upiId === 'string' ? req.body.upiId.trim() : '';
 
-    if (!amount || !upiId) {
-      return res.status(400).json({ message: 'amount and upiId are required' });
+    if (!Number.isFinite(withdrawAmount) || !cleanUpi) {
+      return res.status(400).json({ message: 'Valid amount and upiId are required' });
     }
-
-    const user = await User.findById(userId);
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
-    }
-
-    if (amount < 50) {
+    if (withdrawAmount < 50) {
       return res.status(400).json({ message: 'Minimum withdrawal is ₹50' });
     }
+    if (!UPI_REGEX.test(cleanUpi)) {
+      return res.status(400).json({ message: 'Please enter a valid UPI ID (e.g. yourname@oksbi)' });
+    }
+
+    const user = await User.findById(userId).select('name');
+    if (!user) return res.status(404).json({ message: 'User not found' });
 
     // Atomic deduction
     const updatedUser = await User.findOneAndUpdate(
-      { _id: userId, walletBalance: { $gte: amount } },
+      { _id: userId, walletBalance: { $gte: withdrawAmount } },
       {
-        $inc: { walletBalance: -amount },
+        $inc: { walletBalance: -withdrawAmount },
         $push: {
           transactions: {
             type: 'debit',
-            amount,
-            description: `Withdrawal to UPI: ${upiId}`,
-          }
-        }
+            amount: withdrawAmount,
+            description: `Withdrawal to UPI: ${cleanUpi}`,
+          },
+        },
       },
       { new: true }
     );
@@ -287,18 +379,27 @@ exports.withdrawRequest = async (req, res) => {
       return res.status(400).json({ message: 'Insufficient balance' });
     }
 
-    // Create persistent Withdrawal record
-    await Withdrawal.create({
-      user: userId,
-      userName: user.name,
-      amount,
-      upiId,
-      status: 'pending'
-    });
+    try {
+      await Withdrawal.create({
+        user: userId,
+        userName: user.name,
+        amount: withdrawAmount,
+        upiId: cleanUpi,
+        status: 'pending',
+      });
+    } catch (wdErr) {
+      // Compensating refund so wallet balance is never lost if Withdrawal creation fails
+      await User.findByIdAndUpdate(userId, { $inc: { walletBalance: withdrawAmount } }).catch(() => {});
+      throw wdErr;
+    }
 
-    res.json({ success: true, message: `₹${amount} withdrawal request submitted to ${upiId}` });
+    res.json({
+      success: true,
+      message: `₹${withdrawAmount} withdrawal request submitted to ${cleanUpi}`,
+      walletBalance: updatedUser.walletBalance,
+    });
   } catch (err) {
-    console.error('Withdraw error:', err);
+    console.error('Withdraw error:', err.message);
     res.status(500).json({ message: 'Withdrawal failed' });
   }
 };

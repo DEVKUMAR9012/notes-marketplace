@@ -17,20 +17,19 @@ export default function ActiveBanners() {
   });
 
   useEffect(() => {
-    if (!user) return; // Skip API call until user is loaded
+    const token = localStorage.getItem('token');
+    const isLocalFallback = !user?._id || String(user._id).startsWith('guest_');
+    if (!user || !token || isLocalFallback) return; // Skip until real token exists
 
-    // Debounce banner fetch to avoid multiple calls
     const timer = setTimeout(() => {
       API.get('/banners/active')
-        .then(res => {
+        .then((res) => {
           if (res.data?.success) {
             setBanners(res.data.data || []);
           }
         })
-        .catch(err => {
-          console.error('Failed to fetch active banners:', err);
-        });
-    }, 300); // Wait 300ms to reduce concurrent requests
+        .catch(() => {});
+    }, 300);
 
     return () => clearTimeout(timer);
   }, [user]);

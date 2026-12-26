@@ -14,7 +14,7 @@ const userSchema = new mongoose.Schema({
     type: String,
     lowercase: true,
     trim: true,
-    match: [/^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/, 'Please provide a valid email'],
+    match: [/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, 'Please provide a valid email'],
     // Remove required true to allow phone-only signup
     sparse: true,
     unique: true
@@ -104,7 +104,7 @@ const userSchema = new mongoose.Schema({
     course:      { type: String, default: '' },
     branch:      { type: String, default: '' },
     year:        { type: String, default: '' },
-    upiId:       { type: String, default: '' }, // PRIVATE — never expose in public profile
+    upiId:       { type: String, default: '', select: false }, // PRIVATE — never expose in public profile
     completedAt: { type: Date }
   },
   purchasedNotes: [{
@@ -243,10 +243,9 @@ userSchema.methods.getResetPasswordToken = function() {
   return resetToken; // Return the unhashed token (to send via email)
 };
 
-// ─── Generate 6-digit OTP ───────────────────────────────────────────────────
+// ─── Generate 6-digit OTP (cryptographically secure) ────────────────────────
 userSchema.methods.generateAuthOTP = function() {
-  // Generate a random 6-digit string
-  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+  const otp = crypto.randomInt(100000, 1000000).toString();
 
   // Hash the OTP
   this.otpCode = crypto
@@ -259,5 +258,9 @@ userSchema.methods.generateAuthOTP = function() {
 
   return otp; // Return the unhashed otp to email
 };
+
+userSchema.index({ role: 1, isBlocked: 1 });
+userSchema.index({ sellerStatus: 1 });
+userSchema.index({ createdAt: -1 });
 
 module.exports = mongoose.model('User', userSchema);

@@ -21,7 +21,7 @@ import {
   FiMessageCircle, FiBookmark, FiShare2, FiShoppingCart,
   FiChevronLeft, FiChevronRight, FiMessageSquare, FiInfo,
   FiGithub, FiInstagram, FiLinkedin, FiGlobe, FiMail, FiPhone,
-  FiSend, FiUserCheck, FiUserPlus,
+  FiUserCheck, FiUserPlus,
 } from 'react-icons/fi';
 // WhatsApp / Telegram don't exist in react-icons/fi — use simple text emoji buttons
 import API, { API_BASE_URL } from '../utils/api';
@@ -35,9 +35,9 @@ const BASE = process.env.REACT_APP_API_URL?.replace(/\/api$/, '') || 'http://loc
 const absUrl = (url) => (!url ? '' : url.startsWith('http') ? url : `${BASE}${url.startsWith('/') ? '' : '/'}${url.replace(/\\/g, '/')}`);
 
 const TABS = [
-  { id: 'preview',  label: 'Preview',  Icon: FiFileText     },
-  { id: 'uploader', label: 'Uploader', Icon: FiUser          },
-  { id: 'details',  label: 'Details',  Icon: FiInfo          },
+  { id: 'preview', label: 'Preview', Icon: FiFileText },
+  { id: 'uploader', label: 'Uploader', Icon: FiUser },
+  { id: 'details', label: 'Details', Icon: FiInfo },
   { id: 'comments', label: 'Comments', Icon: FiMessageSquare },
 ];
 
@@ -51,7 +51,7 @@ const SectionLabel = ({ text }) => (
 const Card = ({ children, className = '' }) => (
   <div
     className={`rounded-2xl border p-4 ${className}`}
-    style={{ background: 'var(--surface-raised)', borderColor: 'var(--border)' }}
+    style={{ background: 'rgba(255,255,255,0.04)', borderColor: 'rgba(255,255,255,0.09)' }}
   >
     {children}
   </div>
@@ -61,16 +61,16 @@ const Card = ({ children, className = '' }) => (
 /*  PdfPageViewer                                                             */
 /* ══════════════════════════════════════════════════════════════════════════ */
 function PdfPageViewer({ pdfUrl, canViewFull, isPurchaseChecking, onBuy, note }) {
-  const canvasRef    = useRef(null);
+  const canvasRef = useRef(null);
   const containerRef = useRef(null);
-  const renderRef    = useRef(null);
-  const docRef       = useRef(null);
+  const renderRef = useRef(null);
+  const docRef = useRef(null);
 
-  const [pdfDoc,      setPdfDoc]      = useState(null);
+  const [pdfDoc, setPdfDoc] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages,  setTotalPages]  = useState(0);
-  const [rendering,   setRendering]   = useState(false);
-  const [loadError,   setLoadError]   = useState(false);
+  const [totalPages, setTotalPages] = useState(0);
+  const [rendering, setRendering] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const previewLimit = canViewFull ? Infinity : 3;
 
@@ -111,13 +111,13 @@ function PdfPageViewer({ pdfUrl, canViewFull, isPurchaseChecking, onBuy, note })
       try {
         const page = await pdfDoc.getPage(currentPage);
         if (!alive) return;
-        const cw    = (containerRef.current?.clientWidth || 640) - 32;
-        const vp0   = page.getViewport({ scale: 1 });
+        const cw = (containerRef.current?.clientWidth || 640) - 32;
+        const vp0 = page.getViewport({ scale: 1 });
         const scale = Math.min(2.5, cw / vp0.width);
-        const vp    = page.getViewport({ scale });
-        const cv    = canvasRef.current;
+        const vp = page.getViewport({ scale });
+        const cv = canvasRef.current;
         if (!cv) { page.cleanup(); return; }
-        cv.width  = vp.width;
+        cv.width = vp.width;
         cv.height = vp.height;
         const ctx = cv.getContext('2d');
         ctx.fillStyle = '#fff';
@@ -257,7 +257,7 @@ function ReviewsList({ noteId, refreshKey }) {
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    
+
     API.get(`/notes/${noteId}/reviews`)
       .then(res => {
         if (alive) {
@@ -328,11 +328,10 @@ function ReviewsList({ noteId, refreshKey }) {
                   <FiStar
                     key={star}
                     size={13}
-                    className={`${
-                      star <= review.rating
-                        ? 'text-amber-400 fill-amber-400'
-                        : 'text-gray-600'
-                    }`}
+                    className={`${star <= review.rating
+                      ? 'text-amber-400 fill-amber-400'
+                      : 'text-gray-600'
+                      }`}
                     aria-hidden="true"
                   />
                 ))}
@@ -356,12 +355,12 @@ function ReviewsList({ noteId, refreshKey }) {
 /*  RatingWidget  –  POST /api/notes/:id/reviews { rating, comment }         */
 /* ══════════════════════════════════════════════════════════════════════════ */
 function RatingWidget({ noteId, notePrice, isPurchased, onReviewSubmitted }) {
-  const [selected,  setSelected]  = useState(0);
-  const [hover,     setHover]     = useState(0);
-  const [comment,   setComment]   = useState('');
+  const [selected, setSelected] = useState(0);
+  const [hover, setHover] = useState(0);
+  const [comment, setComment] = useState('');
   const [submitted, setSubmitted] = useState(false);
-  const [loading,   setLoading]   = useState(false);
-  const [error,     setError]     = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const handleSubmit = async () => {
     if (!selected) return showToast('Please select a star rating first', 'error');
@@ -381,7 +380,7 @@ function RatingWidget({ noteId, notePrice, isPurchased, onReviewSubmitted }) {
       // Refresh reviews list
       if (onReviewSubmitted) onReviewSubmitted();
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Failed to submit review';
+      const msg = err?.message || err?.response?.data?.message || 'Failed to submit review';
       setError(msg);
       showToast(msg, 'error');
     } finally {
@@ -416,9 +415,8 @@ function RatingWidget({ noteId, notePrice, isPurchased, onReviewSubmitted }) {
           >
             <FiStar
               size={24}
-              className={`transition-colors ${
-                n <= display ? 'text-amber-400 fill-amber-400' : 'text-gray-600'
-              }`}
+              className={`transition-colors ${n <= display ? 'text-amber-400 fill-amber-400' : 'text-gray-600'
+                }`}
             />
           </button>
         ))}
@@ -461,12 +459,12 @@ function Sidebar({
     .split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
   const metaRows = [
-    { label: 'Subject',  value: note.subject   },
-    { label: 'Branch',   value: note.branch    },
+    { label: 'Subject', value: note.subject },
+    { label: 'Branch', value: note.branch },
     { label: 'Semester', value: note.semester ? `${note.semester}th Sem` : null },
-    { label: 'College',  value: note.college   },
-    { label: 'Pages',    value: note.pages    ? `${note.pages} pages` : null   },
-    { label: 'Year',     value: note.year      },
+    { label: 'College', value: note.college },
+    { label: 'Pages', value: note.pages ? `${note.pages} pages` : null },
+    { label: 'Year', value: note.year },
   ].filter(r => r.value);
 
   const topics = note.topics || note.tags || [];
@@ -493,15 +491,15 @@ function Sidebar({
             );
           })()}
           <div>
-            <h3 className="text-gray-900 font-bold">{uploader?.name || 'Unknown User'}</h3>
-            <p className="text-gray-500 text-xs">Uploader</p>
+            <h3 className="text-white font-bold">{uploader?.name || 'Unknown User'}</h3>
+            <p className="text-gray-400 text-xs">Uploader</p>
           </div>
         </div>
 
         {/* stats row */}
         <div
           className="grid grid-cols-3 gap-3 mb-4 rounded-xl border p-3"
-          style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
+          style={{ background: 'rgba(255,255,255,0.04)', borderColor: 'rgba(255,255,255,0.08)' }}
         >
           {(() => {
             // Compute stats from profile data
@@ -511,26 +509,26 @@ function Sidebar({
               ?? '--';
             const totalDownloads = uploader?.totalDownloads
               ?? (uploadedNotes.length > 0
-                  ? uploadedNotes.reduce((s, n) => s + (n.downloads || 0), 0)
-                  : null)
+                ? uploadedNotes.reduce((s, n) => s + (n.downloads || 0), 0)
+                : null)
               ?? '--';
             const avgRating = uploader?.avgRating
               ?? uploader?.rating
               ?? (uploadedNotes.length > 0
-                  ? uploadedNotes.filter(n => n.rating > 0).reduce((s, n, _, a) => s + n.rating / a.length, 0)
-                  : null);
+                ? uploadedNotes.filter(n => n.rating > 0).reduce((s, n, _, a) => s + n.rating / a.length, 0)
+                : null);
             const ratingDisplay = avgRating
               ? Number(avgRating).toFixed(1)
               : '—';
 
             return [
-              { label: 'Notes',     val: notesCount },
-              { label: 'Rating',    val: ratingDisplay },
+              { label: 'Notes', val: notesCount },
+              { label: 'Rating', val: ratingDisplay },
               { label: 'Downloads', val: totalDownloads },
             ].map(({ label, val }) => (
               <div key={label} className="text-center">
-                <p className="text-gray-900 font-bold text-base leading-tight">{val}</p>
-                <p className="text-gray-500 text-[10px] mt-0.5">{label}</p>
+                <p className="text-white font-bold text-base leading-tight">{val}</p>
+                <p className="text-gray-400 text-[10px] mt-0.5">{label}</p>
               </div>
             ));
           })()}
@@ -546,11 +544,10 @@ function Sidebar({
               disabled={followLoading}
               aria-pressed={following}
               aria-label={following ? 'Unfollow uploader' : 'Follow uploader'}
-              className={`w-full py-2.5 rounded-xl text-sm font-bold border transition-all disabled:opacity-60 flex items-center justify-center gap-2 ${
-                following
-                  ? 'border-violet-500/40 text-violet-300 bg-violet-500/10 hover:bg-violet-500/15'
-                  : 'border-white/15 text-white bg-white/5 hover:bg-white/10'
-              }`}
+              className={`w-full py-2.5 rounded-xl text-sm font-bold border transition-all disabled:opacity-60 flex items-center justify-center gap-2 ${following
+                ? 'border-violet-500/40 text-violet-300 bg-violet-500/10 hover:bg-violet-500/15'
+                : 'border-white/15 text-white bg-white/5 hover:bg-white/10'
+                }`}
             >
               {followLoading ? (
                 <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
@@ -567,7 +564,8 @@ function Sidebar({
             whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}
             onClick={() => {
               if (isSelf) {
-                showToast("You cannot chat with yourself in production, but opening your chat console!", "info");
+                showToast('This is your own note!', 'info');
+                return;
               }
               onChat();
             }}
@@ -587,12 +585,12 @@ function Sidebar({
         {(() => {
           const sl = uploader?.socialLinks || {};
           const links = [
-            sl.linkedin   && { href: sl.linkedin.startsWith('http') ? sl.linkedin : `https://linkedin.com/in/${sl.linkedin}`,   Icon: FiLinkedin,  label: 'LinkedIn',  color: '#0a66c2' },
-            sl.github     && { href: sl.github.startsWith('http')   ? sl.github   : `https://github.com/${sl.github}`,           Icon: FiGithub,    label: 'GitHub',    color: '#e4e4e7' },
-            sl.instagram  && { href: sl.instagram.startsWith('http')? sl.instagram: `https://instagram.com/${sl.instagram}`,     Icon: FiInstagram, label: 'Instagram', color: '#e1306c' },
-            sl.email      && { href: `mailto:${sl.email}`,                                                                        Icon: FiMail,      label: 'Email',     color: '#a78bfa' },
-            sl.whatsapp   && { href: `https://wa.me/${sl.whatsapp.replace(/\D/g, '')}`,                                           Icon: FiPhone,     label: 'WhatsApp',  color: '#25d366' },
-            sl.telegram   && { href: sl.telegram.startsWith('http') ? sl.telegram : `https://t.me/${sl.telegram}`,               Icon: FiGlobe,     label: 'Telegram',  color: '#2aa3da' },
+            sl.linkedin && { href: sl.linkedin.startsWith('http') ? sl.linkedin : `https://linkedin.com/in/${sl.linkedin}`, Icon: FiLinkedin, label: 'LinkedIn', color: '#0a66c2' },
+            sl.github && { href: sl.github.startsWith('http') ? sl.github : `https://github.com/${sl.github}`, Icon: FiGithub, label: 'GitHub', color: '#e4e4e7' },
+            sl.instagram && { href: sl.instagram.startsWith('http') ? sl.instagram : `https://instagram.com/${sl.instagram}`, Icon: FiInstagram, label: 'Instagram', color: '#e1306c' },
+            sl.email && { href: `mailto:${sl.email}`, Icon: FiMail, label: 'Email', color: '#a78bfa' },
+            sl.whatsapp && { href: `https://wa.me/${sl.whatsapp.replace(/\D/g, '')}`, Icon: FiPhone, label: 'WhatsApp', color: '#25d366' },
+            sl.telegram && { href: sl.telegram.startsWith('http') ? sl.telegram : `https://t.me/${sl.telegram}`, Icon: FiGlobe, label: 'Telegram', color: '#2aa3da' },
           ].filter(Boolean);
 
           if (!links.length) return null;
@@ -663,9 +661,9 @@ function Sidebar({
 
       {/* ── RATE THIS NOTE ───────────────────────────────────────── */}
       <Card>
-        <RatingWidget 
-          noteId={noteId} 
-          notePrice={note.price} 
+        <RatingWidget
+          noteId={noteId}
+          notePrice={note.price}
           isPurchased={isPurchased}
           onReviewSubmitted={() => {
             setRefreshKey(k => k + 1);
@@ -708,11 +706,10 @@ function Sidebar({
                   </p>
                 </div>
                 <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 border ${
-                    n.price === 0
-                      ? 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20'
-                      : 'text-amber-400 bg-amber-400/10 border-amber-400/20'
-                  }`}
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 border ${n.price === 0
+                    ? 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20'
+                    : 'text-amber-400 bg-amber-400/10 border-amber-400/20'
+                    }`}
                 >
                   {n.price === 0 ? 'FREE' : `₹${n.price}`}
                 </span>
@@ -732,20 +729,20 @@ function Sidebar({
 /*  Main Page                                                                 */
 /* ══════════════════════════════════════════════════════════════════════════ */
 export default function NotePreviewPage() {
-  const { id }   = useParams();
+  const { id } = useParams();
   const navigate = useNavigate();
   const { user: me } = useAuth();
 
-  const [note,          setNote]          = useState(null);
-  const [uploader,      setUploader]      = useState(null);
-  const [loading,       setLoading]       = useState(true);
-  const [error,         setError]         = useState('');
-  const [isPurchased,   setIsPurchased]   = useState(null);
-  const [buyNote,       setBuyNote]       = useState(null);
-  const [activeTab,     setActiveTab]     = useState('preview');
-  const [moreNotes,     setMoreNotes]     = useState([]);
-  const [bookmarked,    setBookmarked]    = useState(false);
-  const [following,     setFollowing]     = useState(false);
+  const [note, setNote] = useState(null);
+  const [uploader, setUploader] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [isPurchased, setIsPurchased] = useState(null);
+  const [buyNote, setBuyNote] = useState(null);
+  const [activeTab, setActiveTab] = useState('preview');
+  const [moreNotes, setMoreNotes] = useState([]);
+  const [bookmarked, setBookmarked] = useState(false);
+  const [following, setFollowing] = useState(false);
   const [followLoading, setFollowLoading] = useState(false);
 
   /* ── fetch note + enrich ──────────────────────────────────────────── */
@@ -782,19 +779,19 @@ export default function NotePreviewPage() {
                 setMoreNotes(others);
               }
             })
-            .catch(() => {}); // silently ignore — basic info already shown
+            .catch(() => { }); // silently ignore — basic info already shown
         }
 
         const price = noteData?.price ?? 0;
         if (price > 0) {
           API.get(`/notes/${id}/check-purchase`)
-            .then(r  => { if (alive) setIsPurchased(r.data.purchased === true); })
+            .then(r => { if (alive) setIsPurchased(r.data.purchased === true); })
             .catch(() => { if (alive) setIsPurchased(false); });
         } else {
           setIsPurchased(true);
         }
       } catch (err) {
-        if (alive) setError(err?.response?.data?.message || 'Failed to load note');
+        if (alive) setError(err?.message || err?.response?.data?.message || 'Failed to load note');
       } finally {
         if (alive) setLoading(false);
       }
@@ -856,10 +853,10 @@ export default function NotePreviewPage() {
     </div>
   );
 
-  const isPaid             = note.price > 0;
-  const canViewFull        = !isPaid || isPurchased === true;
+  const isPaid = note.price > 0;
+  const canViewFull = !isPaid || isPurchased === true;
   const isPurchaseChecking = isPaid && isPurchased === null;
-  const isSelf             = me && uploader && (me._id === uploader._id || me.id === uploader._id);
+  const isSelf = me && uploader && (me._id === uploader._id || me.id === uploader._id);
 
   const headerSubtitle = [
     note.college,
@@ -917,7 +914,7 @@ export default function NotePreviewPage() {
           {/* share */}
           <button
             onClick={() => {
-              navigator.clipboard?.writeText(window.location.href).catch(() => {});
+              navigator.clipboard?.writeText(window.location.href).catch(() => { });
               showToast('Link copied!', 'success');
             }}
             aria-label="Copy link"
@@ -964,11 +961,10 @@ export default function NotePreviewPage() {
             role="tab"
             aria-selected={activeTab === tid}
             onClick={() => setActiveTab(tid)}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-3 text-xs font-semibold border-b-2 transition-colors ${
-              activeTab === tid
-                ? 'text-coral-500 border-coral-500'
-                : 'text-gray-500 border-transparent hover:text-gray-800'
-            }`}
+            className={`flex-1 flex items-center justify-center gap-1.5 py-3 text-xs font-semibold border-b-2 transition-colors ${activeTab === tid
+              ? 'text-coral-500 border-coral-500'
+              : 'text-gray-500 border-transparent hover:text-gray-800'
+              }`}
           >
             <Icon size={12} aria-hidden="true" className="flex-shrink-0" />
             <span>{label}</span>
@@ -985,9 +981,8 @@ export default function NotePreviewPage() {
         <div
           role="tabpanel"
           aria-label="PDF preview"
-          className={`flex-1 min-w-0 flex flex-col border-r ${
-            activeTab !== 'preview' ? 'hidden lg:flex' : 'flex'
-          }`}
+          className={`flex-1 min-w-0 flex flex-col border-r ${activeTab !== 'preview' ? 'hidden lg:flex' : 'flex'
+            }`}
           style={{ borderColor: 'var(--border)' }}
         >
           {note.pdfUrl ? (
@@ -1012,9 +1007,8 @@ export default function NotePreviewPage() {
         <div
           role="tabpanel"
           aria-label="Note information"
-          className={`overflow-y-auto flex-shrink-0 ${
-            activeTab === 'preview' ? 'hidden lg:block' : 'block w-full'
-          } lg:w-[380px]`}
+          className={`overflow-y-auto flex-shrink-0 ${activeTab === 'preview' ? 'hidden lg:block' : 'block w-full'
+            } lg:w-[380px]`}
           style={{
             background: '#0d0d18',
             scrollbarWidth: 'thin',

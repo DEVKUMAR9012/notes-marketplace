@@ -26,6 +26,7 @@ const {
   updateSettings
 } = require('../controllers/adminController');
 const { getEmailStats, getEmailLogs, sendMarketingCampaign } = require('../controllers/adminEmailController');
+const { sendTestEmail } = require('../controllers/emailController');
 const { bulkUploadNotes, checkDuplicates } = require('../controllers/adminUploadController');
 const adminBulkUpload = require('../middleware/adminBulkUpload');
 const {
@@ -91,6 +92,7 @@ router.put('/settings', updateSettings);
 router.get('/email/stats', getEmailStats);
 router.get('/email/logs', getEmailLogs);
 router.post('/email/campaign', sendMarketingCampaign);
+router.post('/email/test', sendTestEmail);
 
 // Banner Management (Admin)
 router.post('/banners', createBanner);

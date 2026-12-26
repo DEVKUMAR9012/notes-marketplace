@@ -34,16 +34,18 @@ export const useFetchStream = () => {
 
         for (const line of lines) {
           if (line.startsWith('data: ')) {
-            const dataStr = line.slice(6);
+            const dataStr = line.slice(6).trim();
             if (dataStr === '[DONE]') continue;
+            let data;
             try {
-              const data = JSON.parse(dataStr);
-              if (data.text) onChunk(data.text);
-              else if (data.error) throw new Error(data.error);
-            } catch (parseErr) {
-              // Not a complete JSON yet – wait for next chunk
-              console.debug('Incomplete chunk, waiting...');
+              data = JSON.parse(dataStr);
+            } catch {
+              console.debug('Incomplete SSE chunk, skipping...');
+              continue;
             }
+            // Check data.error OUTSIDE JSON.parse try/catch so server errors aren't swallowed
+            if (data.error) throw new Error(data.error);
+            if (data.text) onChunk(data.text);
           }
         }
       }

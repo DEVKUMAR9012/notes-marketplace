@@ -17,11 +17,12 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 2 * 1024 * 1024 }, // 2MB
   fileFilter: (req, file, cb) => {
-    const allowed = /jpeg|jpg|png|webp/;
-    if (allowed.test(file.mimetype) || allowed.test(file.originalname.toLowerCase())) {
+    const allowedMime = /^image\/(jpeg|jpg|png|webp)$/;
+    const allowedExt = /\.(jpe?g|png|webp)$/i;
+    if (allowedMime.test(file.mimetype || '') && allowedExt.test(file.originalname || '')) {
       cb(null, true);
     } else {
-      cb(new Error('Only image files allowed'));
+      cb(new Error('Only JPEG, PNG, or WebP image files allowed'));
     }
   },
 });
@@ -54,9 +55,9 @@ const uploadToCloudinary = async (req, res, next) => {
 };
 
 router.get('/me', protect, getProfile);
-router.get('/:id', protect, getPublicProfile);
+router.get('/wallet', protect, getWallet); // MUST be declared before /:id
 router.put('/update', protect, upload.single('profileImage'), uploadToCloudinary, updateProfile);
-router.get('/wallet', protect, getWallet);
+router.get('/:id', protect, getPublicProfile);
 
 const { toggleCartItem, toggleWishlistItem, toggleFollow, reportUser } = require('../controllers/profileController');
 router.post('/cart/toggle', protect, toggleCartItem);

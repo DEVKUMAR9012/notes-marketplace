@@ -1,86 +1,83 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import API, { syncToken } from '../utils/api';
 
 const AuthContext = createContext();
 
+const makeLocalGuest = () => ({
+  _id: 'guest_' + Math.random().toString(36).substring(2, 10),
+  name: 'Guest Explorer',
+  role: 'guest',
+  isGuest: true,
+});
+
 export const AuthProvider = ({ children }) => {
-  // Hydrate from localStorage immediately to avoid flicker or hanging
   const [user, setUser] = useState(() => {
     try {
       const cached = localStorage.getItem('user');
       if (cached) return JSON.parse(cached);
-      const fallback = {
-        _id: 'guest_' + Math.random().toString(36).substring(2, 10),
-        name: 'Guest Explorer',
-        role: 'guest',
-        isGuest: true,
-      };
-      localStorage.setItem('user', JSON.stringify(fallback));
-      return fallback;
-    } catch {
-      return { _id: 'guest_fallback', name: 'Guest Explorer', role: 'guest', isGuest: true };
-    }
+    } catch { /* ignore corrupt cache */ }
+    return makeLocalGuest();
   });
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const initInFlightRef = useRef(false);
 
-  const createLocalGuestFallback = () => {
-    const fallback = {
-      _id: 'guest_' + Math.random().toString(36).substring(2, 10),
-      name: 'Guest Explorer',
-      role: 'guest',
-      isGuest: true,
-    };
+  const createLocalGuestFallback = useCallback(() => {
+    const fallback = makeLocalGuest();
     localStorage.setItem('user', JSON.stringify(fallback));
     setUser(fallback);
     return fallback;
-  };
+  }, []);
 
-  // ── Background Session Engine ─────────────────────────────────────────────
   const initializeSession = useCallback(async () => {
-    const token = localStorage.getItem('token');
+    // Guard against React 18 StrictMode double-init creating duplicate DB guest docs
+    if (initInFlightRef.current) return;
+    initInFlightRef.current = true;
 
-    if (!token) {
-      // ── A: Fresh visitor — create or sync guest session ──────────────
-      try {
-        const { data } = await API.post('/auth/guest-init', {}, { timeout: 10000 });
-        if (data?.success) {
-          syncToken(data.token);
-          localStorage.setItem('user', JSON.stringify(data.user));
-          setUser(data.user);
-        } else if (!user) {
+    try {
+      const token = localStorage.getItem('token');
+
+      if (!token) {
+        try {
+          const { data } = await API.post('/auth/guest-init', {}, { timeout: 10000 });
+          if (data?.success && data.token && data.user) {
+            syncToken(data.token);
+            localStorage.setItem('user', JSON.stringify(data.user));
+            setUser(data.user);
+          } else {
+            createLocalGuestFallback();
+          }
+        } catch (err) {
+          console.warn('Guest session creation using local fallback:', err.message);
           createLocalGuestFallback();
         }
-      } catch (err) {
-        console.warn('Guest session creation using local fallback:', err.message);
-        if (!user) createLocalGuestFallback();
+      } else {
+        syncToken(token);
+        try {
+          const { data } = await API.get('/auth/me');
+          const freshUser = data.user || data;
+          localStorage.setItem('user', JSON.stringify(freshUser));
+          setUser(freshUser);
+        } catch (err) {
+          // Only drop session if token is genuinely invalid (401/403), not on brief network hiccup
+          if (err?.status === 401 || err?.status === 403) {
+            syncToken(null);
+            localStorage.removeItem('user');
+            createLocalGuestFallback();
+          }
+        }
       }
-    } else {
-      // ── B/C: Returning visitor — validate & refresh ────────────────────
-      syncToken(token);
-      try {
-        const { data } = await API.get('/auth/me');
-        const freshUser = data.user || data;
-        localStorage.setItem('user', JSON.stringify(freshUser));
-        setUser(freshUser);
-      } catch {
-        syncToken(null);
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
-        createLocalGuestFallback();
-      }
+    } finally {
+      initInFlightRef.current = false;
+      setLoading(false);
     }
-
-    setLoading(false);
-  }, []);
+  }, [createLocalGuestFallback]);
 
   useEffect(() => {
     initializeSession();
   }, [initializeSession]);
 
-  // ── Login: handles both { user, token } and flat { _id, token, ... } shapes
-  const login = (responseData) => {
+  const login = useCallback((responseData) => {
     let userData, token;
-
     if (responseData.user && responseData.token) {
       userData = responseData.user;
       token = responseData.token;
@@ -95,24 +92,22 @@ export const AuthProvider = ({ children }) => {
     syncToken(token);
     localStorage.setItem('user', JSON.stringify(userData));
     setUser(userData);
-  };
+  }, []);
 
-  // ── Logout: clear everything and silently re-init a ghost session
-  const logout = () => {
+  const logout = useCallback(() => {
     syncToken(null);
     localStorage.removeItem('user');
-    localStorage.removeItem('token');
     setUser(null);
-    // Small delay to let route changes settle before creating new ghost session
     setTimeout(() => initializeSession(), 300);
-  };
+  }, [initializeSession]);
 
-  // ── updateUser: merge partial data (used after profile edits) ─────────────
-  const updateUser = (updatedData) => {
-    const merged = { ...user, ...updatedData };
-    localStorage.setItem('user', JSON.stringify(merged));
-    setUser(merged);
-  };
+  const updateUser = useCallback((updatedData) => {
+    setUser((prev) => {
+      const merged = { ...prev, ...updatedData };
+      localStorage.setItem('user', JSON.stringify(merged));
+      return merged;
+    });
+  }, []);
 
   const isGuest = user?.role === 'guest' || user?.isGuest === true;
 

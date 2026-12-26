@@ -38,8 +38,7 @@ export function usePdfPreview(pdfUrl, shouldFetch, maxPages = 3) {
     (async () => {
       try {
         const lib = await import('pdfjs-dist');
-        lib.GlobalWorkerOptions.workerSrc =
-          `https://unpkg.com/pdfjs-dist@${lib.version}/build/pdf.worker.min.mjs`;
+        lib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
         const pdf = await lib.getDocument({
           url: absUrl(pdfUrl),

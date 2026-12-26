@@ -30,4 +30,6 @@ const auditLogSchema = new mongoose.Schema({
   timestamps: true
 });
 
+auditLogSchema.index({ timestamp: -1 });
+
 module.exports = mongoose.model('AuditLog', auditLogSchema);

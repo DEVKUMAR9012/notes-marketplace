@@ -307,23 +307,39 @@ const LiveChatButton = () => {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       const updateLastMessage = (text) => {
-        setMessages(prev => {
+        setMessages((prev) => {
           const updated = [...prev];
           updated[updated.length - 1] = { role: 'assistant', content: text };
           return updated;
         });
       };
       let accumulatedText = '';
+      let sseBuffer = '';
 
       while (true) {
         const { done, value } = await reader.read();
         if (done || signal.aborted) break;
 
-        const chunk = decoder.decode(value, { stream: true });
-        accumulatedText += chunk;
+        sseBuffer += decoder.decode(value, { stream: true });
+        const lines = sseBuffer.split('\n');
+        sseBuffer = lines.pop() || '';
 
-        // Progressively inject the accumulated streamed token into the UI buffer
-        updateLastMessage(accumulatedText);
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const payload = line.slice(6).trim();
+          if (payload === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(payload);
+            if (parsed.error) throw new Error(parsed.error);
+            if (parsed.text) {
+              accumulatedText += parsed.text;
+              updateLastMessage(accumulatedText);
+            }
+          } catch (parseErr) {
+            if (parseErr instanceof SyntaxError) continue;
+            throw parseErr;
+          }
+        }
       }
     } catch (err) {
       if (err.name !== 'AbortError') {
@@ -494,7 +510,7 @@ export default function Contact() {
         setTimeout(() => setSubmitMessage(''), 3500);
       }
     } catch (err) {
-      setSubmitMessage(err.response?.data?.message || 'Error sending message. Please try again.');
+      setSubmitMessage(err.message || err.response?.data?.message || 'Error sending message. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -653,7 +669,7 @@ export default function Contact() {
                     {...register('message', { required: 'Message is required' })}
                     placeholder="Tell us more..."
                     rows="5"
-                    className="w-full px-4 py-3 bg-gray-900/40 border border-white/10 rounded-lg text-white placeholder-gray-600 focus:outline-none focus:border-violet-500 transition-all resize-none"
+                    className="w-full px-4 py-3 rounded-lg theme-input transition-all resize-none"
                     whileFocus={{ scale: 1.02 }}
                   />
                   {errors.message && <p className="text-red-400 text-xs mt-1">{errors.message.message}</p>}

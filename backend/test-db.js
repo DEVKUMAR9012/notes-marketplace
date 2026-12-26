@@ -1,5 +1,10 @@
+require('dotenv').config();
 const mongoose = require('mongoose');
-const MONGO_URI = 'mongodb+srv://test-yt:X2JwyGa5mKSOVazL@test1.wlkd0ep.mongodb.net/notesmarketplace?retryWrites=true&w=majority';
+const MONGO_URI = process.env.MONGO_URI;
+if (!MONGO_URI) {
+  console.error('❌ MONGO_URI is missing in .env');
+  process.exit(1);
+}
 
 async function check() {
   try {

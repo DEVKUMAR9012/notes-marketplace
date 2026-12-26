@@ -19,11 +19,12 @@ export const SocketProvider = ({ children }) => {
   const [socket, setSocket] = useState(null);
   const [connected, setConnected] = useState(false);
 
+  const userId = user?._id;
   useEffect(() => {
     const token = localStorage.getItem('token');
-    
-    // Agar user nahi hai ya token nahi hai, toh turant sab saaf karo
-    if (!user || !token) {
+    const isLocalFallback = !userId || String(userId).startsWith('guest_');
+
+    if (!userId || !token || isLocalFallback) {
       if (socketRef.current) {
         socketRef.current.disconnect();
         socketRef.current = null;
@@ -78,7 +79,7 @@ export const SocketProvider = ({ children }) => {
       setSocket(null);
       setConnected(false);
     };
-  }, [user]);
+  }, [userId]);
 
   return (
     <SocketContext.Provider value={{ socket, connected }}>

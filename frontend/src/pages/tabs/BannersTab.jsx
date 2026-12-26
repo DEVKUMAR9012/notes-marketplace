@@ -66,7 +66,7 @@ export default function BannersTab() {
       }
     } catch (err) {
       console.error(err);
-      showToast(err.response?.data?.message || 'Failed to create banner', 'error');
+      showToast(err.message || 'Failed to create banner', 'error');
     } finally {
       setCreating(false);
     }
