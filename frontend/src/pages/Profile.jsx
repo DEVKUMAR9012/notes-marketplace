@@ -119,6 +119,7 @@ export default function Profile() {
 
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [activeTab, setActiveTab] = useState('overview');
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -140,9 +141,11 @@ export default function Profile() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
   const fetchProfile = useCallback(async () => {
+    setLoadError('');
+    setLoading(true);
     try {
       const endpoint = isOwnProfile ? '/profile/me' : `/profile/${id}`;
-      const res = await API.get(endpoint);
+      const res = await API.get(endpoint, { timeout: 15000 });
       const u = res.data.user;
       setProfile(u);
       setEditForm({
@@ -167,6 +170,7 @@ export default function Profile() {
       }
     } catch (err) {
       console.error('Profile fetch error:', err);
+      setLoadError(err?.message || 'Failed to load profile.');
     } finally {
       setLoading(false);
     }
@@ -242,8 +246,15 @@ export default function Profile() {
 
   if (!profile) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-gray-500">
-        Failed to load profile. Please refresh.
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 text-gray-600 px-4 text-center">
+        <p className="font-medium">{loadError || 'Failed to load profile. Please try again.'}</p>
+        <button
+          type="button"
+          onClick={fetchProfile}
+          className="px-5 py-2 rounded-xl text-white font-semibold text-sm btn-accent"
+        >
+          Retry
+        </button>
       </div>
     );
   }

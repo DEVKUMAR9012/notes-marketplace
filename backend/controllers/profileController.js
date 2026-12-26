@@ -5,58 +5,84 @@ const Report = require('../models/Report');
 const sendEmail = require('../utils/sendEmail');
 const templates = require('../utils/emailTemplates');
 const { isValidObjectId } = require('../utils/validators');
-const { invalidateUser } = require('../utils/fastCache');
+const { invalidateUser, invalidateProfile, publicCache } = require('../utils/fastCache');
 
 const ALLOWED_SOCIAL_KEYS = ['whatsapp', 'telegram', 'email', 'instagram', 'github', 'linkedin'];
 
-// ── Get My Profile ─────────────────────────────────────────────────────────────
+// ── Get My Profile (cached w/ SWR + single-flight; O(N) in-memory chart drops extra Atlas agg) ──
 exports.getProfile = async (req, res) => {
   try {
-    const userObjId = new mongoose.Types.ObjectId(req.user._id);
-    const sixMonthsAgo = new Date();
-    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+    const uid = String(req.user._id);
+    const { value: payload, status } = await publicCache.getOrLoad(
+      'profile',
+      uid,
+      async () => {
+        const [user, uploadedNotes] = await Promise.all([
+          User.findById(uid)
+            .select('-password -otpCode -otpExpire')
+            .populate('purchasedNotes', 'title subject price pdfUrl createdAt')
+            .populate('cart', 'title subject price pdfUrl uploadedBy')
+            .populate('wishlist', 'title subject price pdfUrl')
+            .lean(),
+          Note.find({ uploadedBy: uid })
+            .select('title subject price downloads totalEarnings rating reviews createdAt pdfUrl')
+            .sort({ createdAt: -1 })
+            .lean(),
+        ]);
 
-    // Run all 3 queries in parallel (1 Atlas RTT instead of 2 sequential RTTs) with .lean()
-    const [user, uploadedNotes, earningsChart] = await Promise.all([
-      User.findById(req.user._id)
-        .select('-password -otpCode -otpExpire')
-        .populate('purchasedNotes', 'title subject price pdfUrl createdAt')
-        .populate('cart', 'title subject price pdfUrl uploadedBy')
-        .populate('wishlist', 'title subject price pdfUrl')
-        .lean(),
-      Note.find({ uploadedBy: req.user._id })
-        .select('title subject price downloads totalEarnings rating reviews createdAt pdfUrl')
-        .lean(),
-      Note.aggregate([
-        { $match: { uploadedBy: userObjId, createdAt: { $gte: sixMonthsAgo } } },
-        {
-          $group: {
-            _id: { month: { $month: '$createdAt' }, year: { $year: '$createdAt' } },
-            earnings: { $sum: '$totalEarnings' },
-            sales: { $sum: '$downloads' },
+        if (!user) return null;
+
+        // Compute last-6-months earnings chart in O(N) JS instead of an extra Atlas aggregation scan
+        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const sixMonthsAgo = new Date();
+        sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+        const cutoff = sixMonthsAgo.getTime();
+        const buckets = new Map(); // "YYYY-MM" -> { year, month, earnings, sales }
+
+        for (let i = 0; i < uploadedNotes.length; i++) {
+          const n = uploadedNotes[i];
+          const dt = n.createdAt ? new Date(n.createdAt) : null;
+          if (!dt || dt.getTime() < cutoff) continue;
+          const y = dt.getFullYear();
+          const m = dt.getMonth();
+          const key = y * 12 + m;
+          let b = buckets.get(key);
+          if (!b) {
+            b = { year: y, month: m, earnings: 0, sales: 0 };
+            buckets.set(key, b);
+          }
+          b.earnings += n.totalEarnings || 0;
+          b.sales += n.downloads || 0;
+        }
+
+        const chartData = Array.from(buckets.values())
+          .sort((a, b) => (a.year - b.year) || (a.month - b.month))
+          .map((e) => ({
+            name: monthNames[e.month],
+            month: monthNames[e.month],
+            earnings: e.earnings,
+            sales: e.sales,
+          }));
+
+        return {
+          user: {
+            ...user,
+            uploadedNotes,
+            chartData,
           },
-        },
-        { $sort: { '_id.year': 1, '_id.month': 1 } },
-      ]),
-    ]);
-
-    if (!user) return res.status(404).json({ message: 'User not found' });
-
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const chartData = earningsChart.map((e) => ({
-      name: monthNames[e._id.month - 1],
-      month: monthNames[e._id.month - 1],
-      earnings: e.earnings,
-      sales: e.sales,
-    }));
-
-    res.json({
-      user: {
-        ...user,
-        uploadedNotes,
-        chartData,
+        };
       },
-    });
+      { ttlMs: 15_000, swrMs: 60_000 }
+    );
+
+    if (!payload) {
+      invalidateProfile(uid);
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    res.set('X-Cache', status);
+    res.set('Cache-Control', 'private, no-store');
+    res.json(payload);
   } catch (err) {
     console.error('Get profile error:', err.message);
     res.status(500).json({ message: 'Server error' });
@@ -146,6 +172,7 @@ exports.updateProfile = async (req, res) => {
     if (!updatedUser) return res.status(404).json({ message: 'User not found' });
 
     invalidateUser(req.user._id);
+    invalidateProfile(req.user._id);
     res.json({ user: updatedUser });
   } catch (err) {
     console.error('Update profile error:', err.message);
@@ -198,6 +225,7 @@ exports.toggleCartItem = async (req, res) => {
       .select('cart')
       .populate('cart', 'title subject price pdfUrl uploadedBy');
 
+    invalidateProfile(req.user._id);
     res.json({
       message: inCart ? 'Removed from cart' : 'Added to cart',
       cart: updated.cart,
@@ -225,6 +253,7 @@ exports.toggleWishlistItem = async (req, res) => {
       { new: true }
     ).select('wishlist');
 
+    invalidateProfile(req.user._id);
     res.json({
       message: inWishlist ? 'Removed from wishlist' : 'Added to wishlist',
       wishlist: updated.wishlist,
@@ -279,6 +308,8 @@ exports.toggleFollow = async (req, res) => {
       }).catch(() => {});
     }
 
+    invalidateProfile(req.user._id);
+    invalidateProfile(targetUserId);
     res.json({
       message: alreadyFollowing ? 'Unfollowed' : 'Followed',
       following: updatedMe.following,

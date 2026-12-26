@@ -193,8 +193,15 @@ const invalidateUser = (userId) => {
   userCache.del('auth', String(userId));
 };
 
-const invalidateNotesCache = () => publicCache.invalidateNamespace('notes');
+const invalidateNotesCache = () => {
+  publicCache.invalidateNamespace('notes');
+  publicCache.invalidateNamespace('profile');
+};
 const invalidateBannersCache = () => publicCache.invalidateNamespace('banners');
+const invalidateProfile = (userId) => {
+  if (!userId) return;
+  publicCache.del('profile', String(userId));
+};
 
 module.exports = {
   FastLRUCache,
@@ -203,4 +210,5 @@ module.exports = {
   invalidateUser,
   invalidateNotesCache,
   invalidateBannersCache,
+  invalidateProfile,
 };
