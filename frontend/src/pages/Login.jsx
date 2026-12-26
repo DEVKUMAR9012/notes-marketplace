@@ -16,7 +16,7 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [otp, setOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  
+
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -27,9 +27,9 @@ export default function Login() {
   // Bug 2 fix: guard setState calls after component unmount
   const mountedRef = useRef(true);
   const successTimeoutRef = useRef(null);
-  useEffect(() => () => { 
-    mountedRef.current = false; 
-    if (successTimeoutRef.current) clearTimeout(successTimeoutRef.current); 
+  useEffect(() => () => {
+    mountedRef.current = false;
+    if (successTimeoutRef.current) clearTimeout(successTimeoutRef.current);
   }, []);
 
   const { login } = useAuth();
@@ -64,7 +64,7 @@ export default function Login() {
     setLoading(true);
     setError('');
     setRetryAttempt(0);
-    
+
     try {
       if (authMethod === 'email') {
         const { data } = await retryWithBackoff(async () => {
@@ -114,7 +114,7 @@ export default function Login() {
     setLoading(true);
     setError('');
     setRetryAttempt(0);
-    
+
     try {
       await retryWithBackoff(async () => {
         await API.post('/auth/forgot-password', { email });
@@ -145,7 +145,7 @@ export default function Login() {
     setLoading(true);
     setError('');
     setRetryAttempt(0);
-    
+
     try {
       await retryWithBackoff(async () => {
         await API.post('/auth/reset-password', { email, otp, newPassword });
@@ -181,7 +181,7 @@ export default function Login() {
         className="max-w-md w-full relative z-10"
       >
         <div className="theme-card rounded-3xl shadow-raised p-8">
-          
+
           <AnimatePresence mode="wait">
             {step === 'login' ? (
               <motion.div
@@ -239,48 +239,48 @@ export default function Login() {
                   {authMethod === 'email' ? (
                     <>
                       <div className="relative">
-                      <FiMail className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-gray-400" />
-                      <input
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        className="w-full pl-10 pr-4 py-3.5 rounded-xl transition-colors theme-input"
-                        placeholder="Email Address"
-                        aria-label="Email Address"
-                        required
-                      />
-                    </div>
+                        <FiMail className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-gray-400" />
+                        <input
+                          type="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          className="w-full pl-10 pr-4 py-3.5 rounded-xl transition-colors theme-input"
+                          placeholder="Email Address"
+                          aria-label="Email Address"
+                          required
+                        />
+                      </div>
 
-                    <div className="relative">
-                      <FiLock className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-gray-400" />
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className="w-full pl-10 pr-12 py-3.5 rounded-xl transition-colors theme-input"
-                        placeholder="Password"
-                        aria-label="Password"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-700 transition-colors"
-                      >
-                        {showPassword ? <FiEyeOff size={18} /> : <FiEye size={18} />}
-                      </button>
-                    </div>
+                      <div className="relative">
+                        <FiLock className="absolute left-3.5 top-1/2 transform -translate-y-1/2 text-gray-400" />
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          className="w-full pl-10 pr-12 py-3.5 rounded-xl transition-colors theme-input"
+                          placeholder="Password"
+                          aria-label="Password"
+                          required
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-700 transition-colors"
+                        >
+                          {showPassword ? <FiEyeOff size={18} /> : <FiEye size={18} />}
+                        </button>
+                      </div>
 
-                    <div className="flex justify-end pt-1 pb-2">
-                      <button
-                        type="button"
-                        onClick={() => { setError(''); setSuccess(''); setStep('forgot'); }}
-                        className="text-sm font-medium transition-colors" style={{ color: 'var(--accent)' }}
-                      >
-                        Forgot Password?
-                      </button>
-                    </div>
-                  </>
+                      <div className="flex justify-end pt-1 pb-2">
+                        <button
+                          type="button"
+                          onClick={() => { setError(''); setSuccess(''); setStep('forgot'); }}
+                          className="text-sm font-medium transition-colors" style={{ color: 'var(--accent)' }}
+                        >
+                          Forgot Password?
+                        </button>
+                      </div>
+                    </>
                   ) : authMethod === 'phone' ? (
                     <div className="relative">
                       <span className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 font-medium">+91</span>
@@ -387,7 +387,7 @@ export default function Login() {
                   >
                     {loading ? (retrying ? `Sending... ${retryAttempt}/3` : 'Sending...') : 'Send Reset Code'}
                   </button>
-                  
+
                   <button
                     type="button"
                     onClick={() => { setError(''); setOtp(''); setNewPassword(''); setStep('login'); }}
@@ -474,7 +474,7 @@ export default function Login() {
                   >
                     {loading ? (retrying ? `Resetting... ${retryAttempt}/3` : 'Resetting...') : 'Reset Password'}
                   </button>
-                  
+
                   <button
                     type="button"
                     onClick={() => { setError(''); setOtp(''); setNewPassword(''); setStep('login'); }}
