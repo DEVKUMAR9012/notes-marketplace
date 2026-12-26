@@ -8,6 +8,7 @@ import {
   FiHome, FiKey, FiArrowLeft, FiPhone, FiGift
 } from 'react-icons/fi';
 import AnimatedLogo from '../components/AnimatedLogo';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 export default function Register() {
   const [authMethod, setAuthMethod] = useState('email'); // 'email' or 'phone'
@@ -229,7 +230,17 @@ export default function Register() {
             </div>
           )}
 
-          {/* Social Auth Removed */}
+          {/* Google Sign-In on step 1 */}
+          {step === 1 && (
+            <div className="mb-5">
+              <GoogleSignInButton redirectTo={redirectTo} label="Continue with Google" />
+              <div className="flex items-center gap-3 mt-4">
+                <div className="flex-1 h-px bg-gray-200" />
+                <span className="text-xs font-medium text-gray-400 uppercase tracking-wider">or with {authMethod}</span>
+                <div className="flex-1 h-px bg-gray-200" />
+              </div>
+            </div>
+          )}
 
           {/* Error */}
           {error && (

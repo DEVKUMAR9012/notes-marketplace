@@ -16,6 +16,7 @@ const {
     guestInit,
     convertGuestToUser,
     resumeGuestSession,
+    googleOneTapLogin,
 } = require('../controllers/authController');
 const { protect } = require('../middleware/authMiddleware');
 
@@ -70,7 +71,7 @@ router.post('/resume-guest', loginLimiter, resumeGuestSession);
 router.post('/convert-guest', registerLimiter, convertGuestToUser);
 
 // ── Social Auth ──────────────────────────────────────────────────────────────
-// Removed unused social auth routes
+router.post('/google-one-tap', loginLimiter, googleOneTapLogin);
 
 // ── Protected ────────────────────────────────────────────────────────────────
 router.get('/me', protect, getMe);

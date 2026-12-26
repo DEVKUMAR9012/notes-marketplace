@@ -11,6 +11,7 @@ import {
 } from 'react-icons/fi';
 import API, { API_BASE_URL } from '../utils/api';
 import { buildPdfUrl } from '../utils/downloadPdf';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 // ─── Stat Card ────────────────────────────────────────────────────────────────
 const StatCard = ({ icon: Icon, label, value, color, sub }) => (
   <motion.div
@@ -818,8 +819,23 @@ export default function Profile() {
               </div>
               <div className="p-5 text-center space-y-4">
                 <p className="text-sm text-gray-400">
-                  Create a free permanent account with email and password to keep your cart, wishlist, and purchases forever.
+                  Continue with Google or create an email account to keep your cart, wishlist, and purchases forever.
                 </p>
+                <div className="flex justify-center">
+                  <GoogleSignInButton
+                    redirectTo="/profile"
+                    label="Continue with Google"
+                    onSuccess={() => {
+                      setShowUpgradeModal(false);
+                      fetchProfile();
+                    }}
+                  />
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="flex-1 h-px bg-white/10" />
+                  <span className="text-[11px] text-gray-500 uppercase tracking-wider">or</span>
+                  <div className="flex-1 h-px bg-white/10" />
+                </div>
                 <div className="flex flex-col sm:flex-row gap-3 justify-center">
                   <button
                     type="button"

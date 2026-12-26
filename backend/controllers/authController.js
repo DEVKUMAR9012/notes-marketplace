@@ -2,7 +2,10 @@ const User = require('../models/User');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const axios = require('axios');
+const { OAuth2Client } = require('google-auth-library');
 const { UAParser } = require('ua-parser-js');
+
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 const sendEmail = require('../utils/sendEmail');
 const templates = require('../utils/emailTemplates');
 const { normalizeEmail, isValidEmail, isValidObjectId } = require('../utils/validators');
@@ -653,5 +656,134 @@ exports.convertGuestToUser = async (req, res) => {
       return res.status(400).json({ success: false, message: 'An account with this email already exists.' });
     }
     res.status(500).json({ success: false, message: 'Account upgrade failed. Please try again.' });
+  }
+};
+
+// ========== GOOGLE ONE-TAP / SIGN-IN ==========
+exports.googleOneTapLogin = async (req, res) => {
+  try {
+    const { credential } = req.body;
+    if (!credential || typeof credential !== 'string') {
+      return res.status(400).json({ success: false, message: 'Google credential missing.' });
+    }
+    if (!process.env.GOOGLE_CLIENT_ID) {
+      return res.status(500).json({ success: false, message: 'GOOGLE_CLIENT_ID not configured on server.' });
+    }
+
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+    const payload = ticket.getPayload();
+    const cleanEmail = normalizeEmail(payload?.email);
+    const cleanName = String(payload?.name || cleanEmail.split('@')[0] || 'User').trim().slice(0, 50);
+    const picture = typeof payload?.picture === 'string' ? payload.picture : '';
+
+    if (!cleanEmail || payload?.email_verified !== true) {
+      return res.status(400).json({
+        success: false,
+        message: 'Google account email must be verified. Please use standard registration.',
+      });
+    }
+
+    // Only accept guestId when proven owned via Bearer JWT (prevents guest takeover)
+    let verifiedGuestId = null;
+    const requestedGuestId = req.body.guestId;
+    if (requestedGuestId && isValidObjectId(requestedGuestId)) {
+      const authHeader = req.headers.authorization || '';
+      if (authHeader.startsWith('Bearer ')) {
+        try {
+          const decoded = jwt.verify(authHeader.slice(7), JWT_SECRET);
+          if (String(decoded.id) === String(requestedGuestId)) {
+            verifiedGuestId = String(requestedGuestId);
+          }
+        } catch {
+          // Ignore invalid/expired guest JWT and proceed with normal Google login
+        }
+      }
+    }
+
+    let user = await User.findOne({ email: cleanEmail });
+    let isNewUser = false;
+
+    if (!user) {
+      if (verifiedGuestId) {
+        user = await User.findOneAndUpdate(
+          { _id: verifiedGuestId, isGuest: true },
+          {
+            $set: {
+              name: cleanName,
+              email: cleanEmail,
+              avatar: picture,
+              authProvider: 'google',
+              isEmailVerified: true,
+              isVerified: true,
+              role: 'user',
+              isGuest: false,
+            },
+            $unset: { guestTokenNo: '' },
+          },
+          { new: true }
+        );
+      }
+
+      if (!user) {
+        user = await User.create({
+          name: cleanName,
+          email: cleanEmail,
+          avatar: picture,
+          authProvider: 'google',
+          isEmailVerified: true,
+          isVerified: true,
+          role: 'user',
+          cart: [],
+          wishlist: [],
+        });
+        isNewUser = true;
+      }
+    } else {
+      if (user.isBlocked) {
+        return res.status(403).json({
+          success: false,
+          message: 'Your account has been blocked. Contact support.',
+        });
+      }
+
+      // Preserve existing role (admin/seller); link Google safely
+      let changed = false;
+      if (!user.isEmailVerified) { user.isEmailVerified = true; changed = true; }
+      if (!user.isVerified) { user.isVerified = true; changed = true; }
+      if (!user.avatar && picture) { user.avatar = picture; changed = true; }
+      if (user.authProvider === 'standard') { user.authProvider = 'google'; changed = true; }
+      if (changed) await user.save({ validateBeforeSave: false });
+
+      if (verifiedGuestId && String(verifiedGuestId) !== String(user._id)) {
+        const ghost = await User.findOne({ _id: verifiedGuestId, isGuest: true }).select('cart wishlist').lean();
+        if (ghost) {
+          const updateOps = {};
+          if (ghost.cart?.length) updateOps.cart = { $each: ghost.cart };
+          if (ghost.wishlist?.length) updateOps.wishlist = { $each: ghost.wishlist };
+          if (Object.keys(updateOps).length > 0) {
+            await User.findByIdAndUpdate(user._id, { $addToSet: updateOps });
+          }
+          await User.deleteOne({ _id: verifiedGuestId, isGuest: true }).catch(() => {});
+          invalidateUser(verifiedGuestId);
+        }
+      }
+    }
+
+    invalidateUser(user._id);
+    const token = generateToken(user._id);
+    captureSessionMetadataAsync(user._id, req);
+
+    res.status(200).json({
+      success: true,
+      token,
+      isNewUser,
+      user: sanitizeUser(user),
+    });
+  } catch (error) {
+    console.error('Google Sign-In error:', error.message);
+    res.status(401).json({ success: false, message: 'Google sign-in failed. Please try again.' });
   }
 };

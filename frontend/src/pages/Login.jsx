@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import API, { warmupServer } from '../utils/api';
 import { FiMail, FiLock, FiEye, FiEyeOff, FiKey, FiArrowLeft } from 'react-icons/fi';
 import AnimatedLogo from '../components/AnimatedLogo';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 export default function Login() {
   const [authMethod, setAuthMethod] = useState('email'); // 'email', 'phone' or 'guest'
@@ -318,6 +319,14 @@ export default function Login() {
                     {loading ? (retrying ? `Signing in... ${retryAttempt}/3` : 'Signing in...') : 'Sign In'}
                   </button>
                 </form>
+
+                <div className="flex items-center gap-3 my-5">
+                  <div className="flex-1 h-px bg-gray-200" />
+                  <span className="text-xs font-medium text-gray-400 uppercase tracking-wider">or</span>
+                  <div className="flex-1 h-px bg-gray-200" />
+                </div>
+
+                <GoogleSignInButton redirectTo="/" label="Continue with Google" />
 
                 <p className="text-center text-gray-500 mt-6 text-sm">
                   Don't have an account?{' '}
