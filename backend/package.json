@@ -18,20 +18,20 @@
     "dotenv": "^16.6.1",
     "express": "^4.22.1",
     "express-async-handler": "^1.2.0",
-    "express-rate-limit": "^8.5.1",
+    "express-rate-limit": "^8.7.6",
     "google-auth-library": "^10.6.2",
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.3",
-    "mammoth": "^1.12.0",
+    "mammoth": "^1.13.1",
     "mongoose": "^7.8.9",
-    "multer": "^2.1.1",
+    "multer": "^2.5.0",
     "multer-storage-cloudinary": "^4.0.0",
     "nodemailer": "^8.0.4",
     "pdf-parse": "^1.1.1",
-    "razorpay": "^2.9.6",
-    "resend": "^6.12.2",
-    "socket.io": "^4.8.3",
-    "ua-parser-js": "^2.0.9"
+    "razorpay": "^2.9.9",
+    "resend": "^6.51.2",
+    "socket.io": "^4.8.4",
+    "ua-parser-js": "^2.0.11"
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
