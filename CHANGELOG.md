@@ -18,7 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), gro
 - Internal Markdown link checker (`scripts/check-docs-links.js`).
 
 ### Changed
-- Rebuilt `README.md` with project banner, logo, badges, Mermaid architecture/ER/workflow diagrams, real `ss/` screenshots, and verified setup documentation.
+- Rebuilt `README.md` with project PNG banner (`frontend/public/preview.png`), logo, badges, CI & MIT badges, Mermaid architecture/ER/workflow diagrams, sanitized `screenshots/` captures (replacing broken `ss/` dev-overlay captures), and verified setup documentation.
+- Added MIT `LICENSE` file with owner approval.
 - Updated `.gitignore` and `backend/.gitignore` (kept `backend/package-lock.json` trackable for reproducible `npm ci`).
 - Updated `backend/makeAdmin.js` to accept `<email>` CLI arg or `ADMIN_EMAIL` env var instead of a hardcoded email literal.
 

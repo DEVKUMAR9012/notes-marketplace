@@ -20,7 +20,7 @@ All numbers below come directly from local Git, source code, npm, and prior veri
 | Commit span | `2026-04-03` → `2026-12-26` | `git log --format=%ad --date=short` |
 | Unique contributors in Git history | `1` (`Dev Kumar`: 140 + `dev kumar`: 1) | `git shortlog -sn HEAD` |
 | Published Git tags / releases | `0` | `git tag -l` |
-| Open-source `LICENSE` file | **None yet** *(pending owner approval)* | Repo root check |
+| Open-source `LICENSE` file | **MIT License** ([`LICENSE`](LICENSE)) | Added after owner approval |
 | Backend modules | `13` controllers, `18` models, `11` routes, `5` middlewares, `8` utils | File count under `backend/` |
 | Frontend modules | `19` top-level pages, `11` admin tabs, `7` AI components | File count under `frontend/src/` |
 | Database snapshot *(2026-12-26, local query)* | `2,476` total user records (`48` registered, `24` verified, `9` Google OAuth, `2` active sellers, `2,428` guest session records including repeat/bot sessions), `326` notes (`320` approved), `220` views, `120` downloads | Read-only MongoDB Atlas aggregation on `2026-12-26` |
@@ -39,7 +39,7 @@ All numbers below come directly from local Git, source code, npm, and prior veri
 
 ## 2. Existing Weaknesses (Honest Assessment)
 
-- **No open-source `LICENSE` file yet (CRITICAL BLOCKER):** Without a published license, GitHub and OpenAI reviewers cannot treat the codebase as open source under copyright law.
+- **MIT License added:** [`LICENSE`](LICENSE) committed with owner approval, unlocking OSI-approved open-source status.
 - **Single-maintainer bus factor (`1` contributor):** Open-source adoption and external PR/issue triage history are not yet established.
 - **No published GitHub releases / tags (`0` tags):** Release management criterion is currently unfulfilled.
 - **Pre-existing dependency advisories (`npm audit` on 2026-12-30):**
@@ -54,7 +54,7 @@ All numbers below come directly from local Git, source code, npm, and prior veri
 
 ## 3. Improvements Completed on `chore/open-source-readiness`
 
-- **Documentation:** Rewrote `README.md` (with original banner/logo, accurate badges, Mermaid diagrams, real `ss/` screenshots, and verified commands); added `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`, `SUPPORT.md`, and 7 technical guides under `docs/`.
+- **Documentation:** Rewrote `README.md` (with `frontend/public/preview.png` banner, logo, accurate badges, CI badge, MIT License badge, Mermaid diagrams, sanitized clean `screenshots/` captures, and verified commands); added `LICENSE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`, `SUPPORT.md`, and 7 technical guides under `docs/`.
 - **Community setup:** Added `.github/ISSUE_TEMPLATE/{bug_report,feature_request,documentation,config}.yml`, `.github/PULL_REQUEST_TEMPLATE.md`, and `.github/dependabot.yml`.
 - **CI/CD & DevOps:** Added `.github/workflows/ci.yml` (syntax check, backend tests, frontend tests, strict `CI=true` build, internal link check, YAML validation, advisory `npm audit`) and `.github/workflows/pr-validation.yml` (Conventional Commit PR titles + added-line secret scanner), both with least-privilege permissions and zero production secrets.
 - **Security & hygiene:** Hardened `.gitignore` and `backend/.gitignore` (keeping `backend/package-lock.json` tracked for `npm ci`), created `backend/.env.example` and `frontend/.env.example`, removed the hardcoded email literal from `backend/makeAdmin.js`, and fixed `escapeRegex(null)` in `backend/utils/validators.js`.
@@ -64,7 +64,7 @@ All numbers below come directly from local Git, source code, npm, and prior veri
 
 ## 4. Remaining Improvements (Before Submitting Application)
 
-1. **Choose and publish a `LICENSE` file** (see Section 5 below — required before applying!).
+1. **Review and verify CI badge on `main`** after pushing.
 2. **Rotate MongoDB Atlas password** and strengthen `JWT_SECRET` (64+ random hex chars); update `BACKEND_URL` in Render/local `.env`.
 3. **Merge & push `chore/open-source-readiness`**, confirm GitHub Actions CI passes green on `main`.
 4. **Enable GitHub repository features:** Topics, description, website URL, Issues, Discussions (optional), Private Vulnerability Reporting, and branch protection on `main`.
@@ -82,7 +82,7 @@ All numbers below come directly from local Git, source code, npm, and prior veri
 | **Apache-2.0** | Commercial use, modification, distribution, private use | Permissive + **explicit patent grant** and state-changes notice; slightly longer legal text | Strong alternative if you want patent protection and enterprise-friendly governance |
 | **GPL-3.0** | Commercial use, modification, distribution | **Strong copyleft** — anyone distributing modified versions must also open-source their changes under GPL-3.0 | Best only if you specifically want to prevent closed-source commercial forks (can deter some contributors/companies) |
 
-**Recommendation:** **MIT** (or **Apache-2.0** if you prefer an explicit patent grant). Because NotesHere is a student-focused full-stack web app seeking open-source contributors, hackathon/recruiter visibility, and OpenAI Codex for OSS eligibility, **MIT** keeps contribution friction minimal while clearly marking the repository as OSI-approved open source. *(No `LICENSE` file has been created yet—confirm your choice before committing one.)*
+**Recommendation:** **MIT** (now committed as [`LICENSE`](LICENSE) with owner approval). Because NotesHere is a student-focused full-stack web app seeking open-source contributors, hackathon/recruiter visibility, and OpenAI Codex for OSS eligibility, **MIT** keeps contribution friction minimal while clearly marking the repository as OSI-approved open source.
 
 ---
 
@@ -144,7 +144,7 @@ First tagged production and open-source readiness release for **NotesHere** (`ht
 | Active maintenance | **Partial → Good** | 141 commits across Apr–Dec 2026; recent intensive audit/perf/fix commits. Needs sustained cadence and public issue/PR triage. |
 | Meaningful real-world usage | **Early / Real** | Live production site + 48 registered accounts, 326 notes, 120 downloads (verified 2026-12-26). Still small—describe usage honestly. |
 | Community usefulness | **Moderate** | Solves a real campus note-sharing & AI study problem; stronger if expanded cleanly to reusable templates/multi-college datasets. |
-| Open-source licensing | **Missing (Blocker)** | Must commit an OSI-approved `LICENSE` (MIT or Apache-2.0) before applying. |
+| Open-source licensing | **Strong** | OSI-approved MIT License (`LICENSE`) committed. |
 | Documentation quality | **Strong** | Professional README, Mermaid diagrams, real screenshots, CONTRIBUTING, SECURITY, CoC, CHANGELOG, SUPPORT, and 7 `docs/` guides. |
 | Contributor accessibility | **Strong** | Zero-credential mocked tests, `.env.example`, issue/PR templates, `good first issue` backlog, troubleshooting guide. |
 | Repository activity | **Moderate** | Healthy commit count, single author so far; opening/triaging real issues and welcoming contributors will strengthen this. |
@@ -153,13 +153,13 @@ First tagged production and open-source readiness release for **NotesHere** (`ht
 | Software quality | **Good (Improving)** | Modular backend/frontend, isolated test suites, strict CI build, caching/compression; still needs CRA→Vite migration & `npm audit` remediation. |
 | Ecosystem importance | **Niche / Growing** | Application-level EdTech project rather than core dev infrastructure; frame honestly as an open educational platform for Indian universities. |
 
-**Overall Verdict:** **Not yet ready to submit today** — primarily due to the missing **`LICENSE`** file, lack of **`v1.0.0` release**, pending **credential rotation / `npm audit` cleanup**, and early community activity. After publishing a license, merging CI, tagging `v1.0.0`, rotating credentials, and building a short stretch of public issue/PR triage, the repository will be in a much stronger, credible position to apply. Approval is never guaranteed.
+**Overall Verdict:** **Close to ready — a few operational steps left** (primarily rotating Atlas credentials, verifying green GitHub Actions CI on `main`, tagging `v1.0.0`, addressing high/critical `npm audit` items, and establishing public issue/PR triage). Approval is never guaranteed.
 
 ---
 
 ## 8. Application Preparation Checklist
 
-- [ ] Confirm and commit an OSI-approved `LICENSE` file (`MIT` or `Apache-2.0`).
+- [x] Confirm and commit an OSI-approved `LICENSE` file (`MIT`).
 - [ ] Rotate MongoDB Atlas password and strengthen `JWT_SECRET` (64+ chars).
 - [ ] Review and push `chore/open-source-readiness`, merge PR into `main`, verify CI is green.
 - [ ] Set GitHub description, website URL, topics, and enable Private Vulnerability Reporting.

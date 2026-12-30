@@ -7,7 +7,7 @@ This roadmap lists verified, genuine engineering improvements based on the curre
 ## Short-Term (Priority)
 
 - **Security hygiene:** Rotate MongoDB Atlas credentials (from pre-`c747b65` commits) and enforce strong 64+ char `JWT_SECRET` in all environments.
-- **Open-source licensing:** Maintainer selection and addition of a `LICENSE` file (see [`OPEN_SOURCE_READINESS.md`](../OPEN_SOURCE_READINESS.md)).
+- **Open-source licensing:** Completed — MIT `LICENSE` committed.
 - **First tagged release:** Publish `v1.0.0` once license and env rotation are finalized.
 - **Phone authentication hardening:** Replace passwordless `/api/auth/phone-login` with real OTP verification (or remove the tab until SMS verification is configured).
 - **Clean up dead/unused files:** Remove or wire `GitHubCallback.jsx`, `GuestPassResumeWidget.jsx`, and legacy `admin/UserManagement.jsx` duplicates.

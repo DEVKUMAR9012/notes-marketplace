@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="frontend/public/preview.svg" alt="NotesHere Banner" width="100%" />
+<img src="frontend/public/preview.png" alt="NotesHere Banner" width="100%" />
 
 <br />
 
@@ -14,16 +14,18 @@
   <a href="https://www.noteshere.site/">
     <img src="https://img.shields.io/badge/Live_Demo-noteshere.site-10B981?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Live Demo" />
   </a>
-  <a href="https://github.com/DEVKUMAR9012/notes-marketplace">
+  <a href="https://github.com/DEVKUMAR9012/notes-marketplace/actions/workflows/ci.yml">
+    <img src="https://github.com/DEVKUMAR9012/notes-marketplace/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT License" />
+  </a>
+  <a href="https://github.com/DEVKUMAR9012/notes-marketplace/commits/main">
     <img src="https://img.shields.io/github/last-commit/DEVKUMAR9012/notes-marketplace?style=for-the-badge&color=6366F1" alt="Last Commit" />
   </a>
   <a href="https://github.com/DEVKUMAR9012/notes-marketplace/issues">
     <img src="https://img.shields.io/github/issues/DEVKUMAR9012/notes-marketplace?style=for-the-badge&color=F97B5B" alt="Open Issues" />
   </a>
-  <a href="https://github.com/DEVKUMAR9012/notes-marketplace/pulls">
-    <img src="https://img.shields.io/github/issues-pr/DEVKUMAR9012/notes-marketplace?style=for-the-badge&color=3B82F6" alt="Pull Requests" />
-  </a>
-  <img src="https://img.shields.io/badge/License-Unlicensed_(Review_Pending)-amber?style=for-the-badge" alt="License Pending" />
 </p>
 
 <p>
@@ -39,9 +41,10 @@
 </p>
 
 <p>
-  <a href="https://www.noteshere.site/"><strong>Visit Live Website »</strong></a> ·
+  <a href="https://www.noteshere.site/"><strong>Visit Live Website</strong></a> ·
   <a href="docs/API.md">API Docs</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="docs/INSTALLATION.md">Install</a> ·
   <a href="CONTRIBUTING.md">Contribute</a> ·
   <a href="https://github.com/DEVKUMAR9012/notes-marketplace/issues">Issues</a>
 </p>
@@ -105,7 +108,7 @@ Every feature below maps directly to the implemented source code in `backend/` a
 | **Real-Time Chat (Socket.IO)** | 1-to-1 and group chats, automatic welcome thread with admin, typing indicators, delivery/read receipts, reactions, edit/delete sync, polls, file/voice attachments, user search/suggestions, tags, block/unblock, report, and optional Redis adapter scaling. |
 | **Payments & Seller Tools** | Razorpay order creation (`PendingPayment` intent tracking), constant-time HMAC-SHA256 verification (`crypto.timingSafeEqual`), compound unique order index for multi-item cart/bundle checkouts, configurable platform fee (`Setting.platformFee`), seller onboarding, dashboard charts, and payout requests with compensating rollback. |
 | **Admin Dashboard (10 Tabs)** | Overview metrics, virtualized User Management (`react-window`), Bulk Upload pipeline, Content Moderation, Live Chats oversight, Financials & Withdrawals (with automatic refund on reject), Support & Reports, Email Campaigns/Logs, Broadcast Banners, and Platform Settings. |
-| **Performance & Caching** | Bounded $O(1)$ LRU + TTL + Stale-While-Revalidate cache with single-flight coalescing (`fastCache.js`), $O(1)$ namespace generation invalidation, auth-user cache, native Node `zlib` Brotli/Gzip compression (`compressionMiddleware.js`), and batched `Note.bulkWrite` view increments (`viewBatcher.js`). |
+| **Performance & Caching** | Bounded `O(1)` LRU + TTL + Stale-While-Revalidate cache with single-flight coalescing (`fastCache.js`), `O(1)` namespace generation invalidation, auth-user cache, native Node `zlib` Brotli/Gzip compression (`compressionMiddleware.js`), and batched `Note.bulkWrite` view increments (`viewBatcher.js`). |
 
 > **Honest note on disabled/legacy features:** Firebase-backed `/api/auth/verify-phone` returns `501` because the `firebaseAdmin` module is not included in the repository. GitHub/Apple social login routes were previously removed; `/auth/github/callback` now redirects to `/login`.
 
@@ -215,35 +218,27 @@ sequenceDiagram
 
 ## Screenshots
 
-Genuine screenshots captured from the running NotesHere application (`ss/`):
+Genuine captures from the deployed NotesHere web app (`screenshots/`, sanitized to exclude any user emails, phone numbers, or IP addresses). Note: these captures reflect the earlier dark theme; the latest live build uses the light pastel mint theme at [noteshere.site](https://www.noteshere.site/).
 
-| Home Page | Explorer Page |
+| Home Dashboard | Academic Explorer — Search & Filter |
 | :---: | :---: |
-| ![Home Page](ss/home.png) | ![Explorer Page](ss/explorer.png) |
+| ![Home Dashboard](screenshots/Screenshot%202026-07-13%20145311.png) | ![Academic Explorer Search](screenshots/Screenshot%202026-07-13%20150242.png) |
 
-| Books Library | Note Upload |
+| AI Summaries on Cards | Note Preview & Reviews |
 | :---: | :---: |
-| ![Books Page](ss/books.png) | ![Upload Page](ss/upload.png) |
+| ![AI Summary on Card](screenshots/Screenshot%202026-07-13%20145453.png) | ![Note Preview and Reviews](screenshots/Screenshot%202026-07-13%20145504.png) |
 
-| AI Study Hub | Profile & Wallet |
+| Upload a Note | Publish a Book |
 | :---: | :---: |
-| ![AI Study Hub](ss/ai.png) | ![Profile Page](ss/profile.png) |
+| ![Upload Note](screenshots/Screenshot%202026-07-13%20145532.png) | ![Publish Book](screenshots/Screenshot%202026-07-13%20145522.png) |
 
-| Cart | My Purchases |
+| DEVAI — Gemini PDF Assistant | Admin Overview |
 | :---: | :---: |
-| ![Cart Page](ss/cart.png) | ![Purchases Page](ss/purchases.png) |
+| ![DEVAI Assistant](screenshots/Screenshot%202026-07-13%20145649.png) | ![Admin Overview](screenshots/Screenshot%202026-07-13%20145845.png) |
 
-| Seller Onboarding | Seller Dashboard |
-| :---: | :---: |
-| ![Seller Onboarding](ss/seller_onboard.png) | ![Seller Dashboard](ss/seller_dashboard.png) |
-
-| Login | Register |
-| :---: | :---: |
-| ![Login Page](ss/login.png) | ![Register Page](ss/register.png) |
-
-| Contact & Support |
+| Admin Bulk Uploader |
 | :---: |
-| ![Contact Page](ss/contact.png) |
+| ![Admin Bulk Uploader](screenshots/Screenshot%202026-07-13%20150737.png) |
 
 ---
 
@@ -268,7 +263,7 @@ notes-marketplace/
 │   ├── package.json
 │   └── server.js               # Express + Socket.IO entry point
 ├── frontend/
-│   ├── public/                 # Favicon, SVG banner, local pdf.worker.min.mjs, SEO files
+│   ├── public/                 # Favicon, PNG/SVG banners, local pdf.worker.min.mjs, SEO files
 │   ├── src/
 │   │   ├── components/         # Navbar, AI tools (7), upload helpers, GoogleSignIn, modals
 │   │   ├── context/            # AuthContext, CartContext, SocketContext, GuestGuardContext
@@ -282,10 +277,11 @@ notes-marketplace/
 ├── docs/                       # Architecture, API, Install, Deploy, Roadmap, FAQ, Troubleshooting
 ├── scripts/
 │   └── check-docs-links.js     # Automated internal Markdown link checker
-├── ss/                         # Verified application screenshots
+├── screenshots/                # Genuine production application screenshots
 ├── CHANGELOG.md
 ├── CODE_OF_CONDUCT.md
 ├── CONTRIBUTING.md
+├── LICENSE
 ├── OPEN_SOURCE_READINESS.md
 ├── SECURITY.md
 └── SUPPORT.md
@@ -448,4 +444,4 @@ For general setup questions, see [SUPPORT.md](SUPPORT.md), [docs/FAQ.md](docs/FA
 
 ## License
 
-No open-source license file has been published in this repository yet. Until the maintainer selects and commits a license (see recommendations in [`OPEN_SOURCE_READINESS.md`](OPEN_SOURCE_READINESS.md)), all rights remain reserved by default under copyright law.
+This project is licensed under the [MIT License](LICENSE) — Copyright © 2026 Dev Kumar.

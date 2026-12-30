@@ -8,8 +8,8 @@ NotesHere is a full-stack academic resource platform and student notes marketpla
 **Why do I see a Guest Pass without logging in?**  
 NotesHere auto-creates a guest session via `POST /api/auth/guest-init` when a new visitor opens a shared link, so students can browse immediately without hitting a forced login wall. You can upgrade your guest session to a permanent email or Google account at any time without losing your cart or wishlist.
 
-**Is NotesHere licensed for commercial reuse right now?**  
-Not yet. There is currently no `LICENSE` file in the repository, so standard copyright rules apply until the maintainer publishes an open-source license. See [`OPEN_SOURCE_READINESS.md`](../OPEN_SOURCE_READINESS.md) for the options under review.
+**Is NotesHere licensed for reuse?**  
+Yes. NotesHere is licensed under the [MIT License](../LICENSE).
 
 ---
 
