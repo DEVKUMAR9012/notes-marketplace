@@ -15,7 +15,7 @@
     "bcryptjs": "^2.4.3",
     "cloudinary": "^1.41.3",
     "cors": "^2.8.6",
-    "dotenv": "^16.6.1",
+    "dotenv": "^18.0.10",
     "express": "^4.22.1",
     "express-async-handler": "^1.2.0",
     "express-rate-limit": "^8.5.1",
