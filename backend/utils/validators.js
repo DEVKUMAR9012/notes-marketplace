@@ -6,7 +6,7 @@ const mongoose = require('mongoose');
  * Time: O(L), Space: O(L) where L = input length.
  */
 exports.escapeRegex = (input = '') =>
-  String(input).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  input == null ? '' : String(input).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Returns true if value is a valid 24-char MongoDB ObjectId.

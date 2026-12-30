@@ -1,0 +1,61 @@
+name: Feature Request
+description: Propose a new feature or enhancement for NotesHere.
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement to **NotesHere**. Please describe the real student or maintainer problem this solves.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What pain point or limitation does this address?
+      placeholder: Students currently cannot filter uploaded notes by academic year or subject tags together.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: How should the feature work from a user and/or API perspective?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Estimated Scope
+      options:
+        - Small (UI tweak / helper / minor endpoint)
+        - Medium (new component / controller change / test suite)
+        - Large (multi-module feature / schema migration)
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: Bullet list describing what "done" looks like.
+      placeholder: |
+        - [ ] API endpoint validates input and returns expected status codes
+        - [ ] UI works on desktop and mobile viewports
+        - [ ] Automated tests cover happy path and edge cases
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Any alternative approaches or workarounds you thought about.
+
+  - type: checkboxes
+    id: willing
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to work on a pull request for this feature.
+          required: false

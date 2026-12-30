@@ -7,40 +7,60 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Diagnostic reports (https://nodejs.org/api/report.html)
+# Diagnostic reports
 node_modules/
 backend/node_modules/
 frontend/node_modules/
 jspm_packages/
 typings/
 
-# Environment variables
+# Environment variables & secrets (keep *.env.example templates tracked)
 .env
 .env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*.local
 backend/.env
+backend/.env.*
+!backend/.env.example
 frontend/.env
+frontend/.env.*
+!frontend/.env.example
+!frontend/.env.production
+*.pem
+*.key
+*.p12
+*.pfx
 
-# Uploads
+# Uploads & temporary artifacts
 backend/uploads/
 backend/uploads/*
 !backend/uploads/.gitkeep
+tmp/
+__pycache__/
+*.py[cod]
 
-# macOS
+# OS & editor files
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
 
-# Build files
+# Build, cache & coverage outputs
 frontend/build/
 frontend/dist/
 backend/dist/
+coverage/
+frontend/coverage/
+backend/coverage/
+frontend/node_modules/.cache/
+.eslintcache
 
-# AI tool configs (Claude, Cursor, Vibecheck, etc.)
+# AI tool configs (local only — anchored so .github/workflows/ stays tracked)
 .claude/
 .cursor/
 .vibecheck/
-workflows/
+/workflows/
 CLAUDE.md
 PERFORMANCE_FIXES.md
 *.antigravityignore

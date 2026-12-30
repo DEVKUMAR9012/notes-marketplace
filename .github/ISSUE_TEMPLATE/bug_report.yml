@@ -1,0 +1,87 @@
+name: Bug Report
+description: Report a reproducible bug or unexpected behavior in NotesHere.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug in **NotesHere**. Please provide clear steps so maintainers can reproduce and fix it quickly.
+        For security vulnerabilities, please follow [SECURITY.md](../../SECURITY.md) instead of opening a public issue.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      description: Which part of NotesHere is impacted?
+      options:
+        - Frontend (React UI / Routing)
+        - Backend API (Express / Node.js)
+        - Database (MongoDB / Mongoose)
+        - Authentication / Google Sign-In / Guest Pass
+        - Real-time Chat (Socket.IO)
+        - AI Study Hub (Gemini)
+        - Payments / Razorpay / Wallet
+        - Seller / Admin Dashboard
+        - Build / CI / DevOps
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the Bug
+      description: A concise summary of what went wrong.
+      placeholder: Expected the Explorer search to return filtered notes, but received a 500 error.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Exact steps to reproduce the issue.
+      placeholder: |
+        1. Navigate to `/explorer`
+        2. Enter `[test` in the search input
+        3. Observe the network response
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What should have happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node.js version, browser, and whether this occurred locally or on noteshere.site.
+      placeholder: |
+        - Environment: Local / Production (https://www.noteshere.site/)
+        - OS: Windows 11 / Ubuntu / macOS
+        - Node.js: v22.16.0
+        - Browser: Chrome latest
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots or Logs (no secrets)
+      description: Paste relevant console errors, stack traces, or screenshots. Remove tokens, emails, API keys, and passwords before posting.
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission Checklist
+      options:
+        - label: I searched existing issues to confirm this is not a duplicate.
+          required: true
+        - label: I confirmed no secrets, passwords, or API keys are included in this report.
+          required: true
