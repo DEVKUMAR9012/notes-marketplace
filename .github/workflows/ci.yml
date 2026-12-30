@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-check:
+    name: Backend Syntax & Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Check JavaScript syntax
+        run: npm run check
+
+      - name: Run isolated backend test suite
+        env:
+          NODE_ENV: test
+          JWT_SECRET: ci-only-synthetic-jwt-secret-not-for-production-use
+          RAZORPAY_KEY_ID: rzp_test_ci_placeholder
+          RAZORPAY_SECRET: rzp_test_ci_secret_placeholder
+        run: npm test
+
+  frontend-check:
+    name: Frontend Build, Lint & Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run frontend unit tests
+        env:
+          CI: 'true'
+        run: npm test -- --watchAll=false
+
+      - name: Build production bundle (treats ESLint warnings as errors)
+        env:
+          CI: 'true'
+          REACT_APP_API_URL: http://localhost:5000
+          REACT_APP_GOOGLE_CLIENT_ID: ci-placeholder.apps.googleusercontent.com
+        run: npm run build
+
+  docs-check:
+    name: Documentation Links & YAML Syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate internal Markdown links
+        run: node scripts/check-docs-links.js
+
+      - name: Validate GitHub YAML files
+        run: |
+          python3 -c "
+          import glob, sys, yaml
+          files = glob.glob('.github/workflows/*.yml') + glob.glob('.github/ISSUE_TEMPLATE/*.yml') + ['.github/dependabot.yml']
+          for f in sorted(files):
+              with open(f, 'r', encoding='utf-8') as fh:
+                  yaml.safe_load(fh)
+              print('YAML OK:', f)
+          "
+
+  dependency-audit:
+    name: Dependency Audit (Advisory)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Audit backend dependencies (high/critical)
+        working-directory: backend
+        run: npm audit --audit-level=high
+
+      - name: Audit frontend dependencies (high/critical)
+        working-directory: frontend
+        run: npm audit --audit-level=high

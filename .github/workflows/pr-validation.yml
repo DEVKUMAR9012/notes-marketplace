@@ -1,0 +1,62 @@
+name: PR Validation
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  validate-pr:
+    name: Validate PR Hygiene & Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check PR title format
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          node -e "
+            const title = (process.env.PR_TITLE || '').trim();
+            const ok = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|sec)(\([a-z0-9._-]+\))?!?: .{3,}/.test(title);
+            if (!ok) {
+              console.error('PR title should follow Conventional Commits, e.g. \"fix(auth): handle expired OTP\"');
+              console.error('Received:', title);
+              process.exit(1);
+            }
+            console.log('PR title OK:', title);
+          "
+
+      - name: Scan added diff lines for common secret patterns
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff --unified=0 "$BASE_SHA...$HEAD_SHA" | node -e "
+            const fs = require('fs');
+            const diff = fs.readFileSync(0, 'utf8');
+            const added = diff.split(/\r?\n/).filter(l => l.startsWith('+') && !l.startsWith('+++'));
+            const patterns = [
+              /mongodb\+srv:\/\/[^\s'\"<]+:[^\s'\"<]+@/,
+              /AIza[0-9A-Za-z\-_]{35}/,
+              /rzp_live_[0-9A-Za-z]+/,
+              /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+              /ghp_[0-9A-Za-z]{36}/,
+              /xox[baprs]-[0-9A-Za-z-]+/
+            ];
+            let hits = 0;
+            for (const line of added) {
+              if (patterns.some(re => re.test(line))) hits++;
+            }
+            if (hits > 0) {
+              console.error('Detected ' + hits + ' added line(s) matching secret patterns. Remove secrets and rotate credentials.');
+              process.exit(1);
+            }
+            console.log('Secret scan clean across ' + added.length + ' added line(s).');
+          "

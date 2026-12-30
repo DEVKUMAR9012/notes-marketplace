@@ -56,11 +56,11 @@ backend/coverage/
 frontend/node_modules/.cache/
 .eslintcache
 
-# AI tool configs (local only)
+# AI tool configs (local only — anchored so .github/workflows/ stays tracked)
 .claude/
 .cursor/
 .vibecheck/
-workflows/
+/workflows/
 CLAUDE.md
 PERFORMANCE_FIXES.md
 *.antigravityignore
