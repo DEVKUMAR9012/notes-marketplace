@@ -1,11 +1,11 @@
 # Dependencies
 node_modules/
-package-lock.json
 
-# Environment variables
+# Environment variables (keep .env.example tracked)
 .env
 .env.local
-.env.production
+.env.*
+!.env.example
 
 # Logs
 *.log
@@ -15,8 +15,9 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
-# Uploads (if local)
-uploads/
+# Local uploads
+uploads/*
+!uploads/.gitkeep
 *.pdf
 
 # IDE
