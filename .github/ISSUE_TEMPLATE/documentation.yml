@@ -1,0 +1,32 @@
+name: Documentation Improvement
+description: Report outdated, missing, broken, or unclear documentation.
+title: "[Docs]: "
+labels: ["documentation", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Documentation fixes are great first contributions to **NotesHere**.
+
+  - type: input
+    id: file
+    attributes:
+      label: Document or Section
+      description: File path or heading that needs attention.
+      placeholder: docs/API.md#notes
+    validations:
+      required: true
+
+  - type: textarea
+    id: issue
+    attributes:
+      label: What Needs Improvement?
+      description: Explain what is inaccurate, missing, broken, or confusing.
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested Correction
+      description: Share proposed wording, commands, or links if available.
